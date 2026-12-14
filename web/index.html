@@ -824,6 +824,7 @@
 
     function safeUrl(raw) {
       const s = String(raw || "").trim()
+      if (!s || s.includes("..")) return ""
       if (/^(https?:\/\/|\/preview\/|\/api\/files\/)/i.test(s)) return s
       return ""
     }

@@ -133,6 +133,9 @@ umask 077
 printf 'OPENCREW_TOKEN=%s\nOPENCREW_HUB=%s\nOPENCREW_NAME=%s\nOPENCREW_ROLE=%s\nOPENCREW_CWD=%s\n' \
   ${shQuote(token)} ${shQuote(hubUrl)} ${shQuote(sandbox.name)} ${shQuote(sandbox.role)} ${shQuote(workdir)} > "$HOME/opencrew/.env"
 chmod 600 "$HOME/opencrew/.env"
+pkill -TERM -f "bun run agent" 2>/dev/null || true
+sleep 0.3
+pkill -TERM -f "opencode acp" 2>/dev/null || true
 tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true
 tmux new-session -d -s ${shQuote(sessionName)} 'export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/npm/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"; cd "$HOME/opencrew" && set -a && . ./.env && set +a && exec bun run agent'
 AUTH_STATE="unknown"
@@ -170,7 +173,10 @@ export async function stopSandboxViaSsh(
   const res = await execSshCommand(
     sandbox,
     masterKey,
-    `tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true; tmux kill-session -t opencrew-worker 2>/dev/null || true; tmux kill-session -t opencrew-hub 2>/dev/null || true; tmux kill-session -t opencrew-tunnel 2>/dev/null || true; echo STOPPED`,
+    `pkill -TERM -f "bun run agent" 2>/dev/null || true
+sleep 0.3
+pkill -TERM -f "opencode acp" 2>/dev/null || true
+tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true; tmux kill-session -t opencrew-worker 2>/dev/null || true; tmux kill-session -t opencrew-hub 2>/dev/null || true; tmux kill-session -t opencrew-tunnel 2>/dev/null || true; echo STOPPED`,
     20000,
   )
   return { ok: res.code === 0, output: `${res.stdout} ${res.stderr}`.trim() }

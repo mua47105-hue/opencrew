@@ -43,7 +43,7 @@ export interface CrewStore {
   deleteSession(slug: string): Promise<void>
 
   // Live Preview static assets
-  savePreviewAssets(sessionSlug: string, assets: Array<Omit<PreviewAsset, "sessionSlug" | "updatedAt">>): Promise<number>
+  savePreviewAssets(sessionSlug: string, assets: Array<Omit<PreviewAsset, "sessionSlug" | "updatedAt">>, merge?: boolean): Promise<number>
   getPreviewAsset(sessionSlug: string, assetPath: string): Promise<PreviewAsset | null>
   listPreviewAssets(sessionSlug: string): Promise<Array<{ path: string; mimeType: string; sizeBytes: number }>>
 
@@ -337,12 +337,20 @@ export class SqliteStore implements CrewStore {
   async savePreviewAssets(
     sessionSlug: string,
     assets: Array<Omit<PreviewAsset, "sessionSlug" | "updatedAt">>,
+    merge = false,
   ): Promise<number> {
     const now = Date.now()
-    this.db.prepare(`DELETE FROM preview_assets WHERE session_slug = ?`).run(sessionSlug)
+    if (!merge) {
+      this.db.prepare(`DELETE FROM preview_assets WHERE session_slug = ?`).run(sessionSlug)
+    }
     const stmt = this.db.prepare(`
       INSERT INTO preview_assets (session_slug, path, mime_type, size_bytes, data_base64, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_slug, path) DO UPDATE SET
+        mime_type = excluded.mime_type,
+        size_bytes = excluded.size_bytes,
+        data_base64 = excluded.data_base64,
+        updated_at = excluded.updated_at
     `)
     for (const a of assets) {
       stmt.run(sessionSlug, a.path, a.mimeType, a.sizeBytes, a.dataBase64, now)
@@ -1039,13 +1047,21 @@ export class PostgresStore implements CrewStore {
   async savePreviewAssets(
     sessionSlug: string,
     assets: Array<Omit<PreviewAsset, "sessionSlug" | "updatedAt">>,
+    merge = false,
   ): Promise<number> {
     const now = Date.now()
-    await this.sql`DELETE FROM preview_assets WHERE session_slug = ${sessionSlug}`
+    if (!merge) {
+      await this.sql`DELETE FROM preview_assets WHERE session_slug = ${sessionSlug}`
+    }
     for (const a of assets) {
       await this.sql`
         INSERT INTO preview_assets (session_slug, path, mime_type, size_bytes, data_base64, updated_at)
         VALUES (${sessionSlug}, ${a.path}, ${a.mimeType}, ${a.sizeBytes}, ${a.dataBase64}, ${now})
+        ON CONFLICT(session_slug, path) DO UPDATE SET
+          mime_type = EXCLUDED.mime_type,
+          size_bytes = EXCLUDED.size_bytes,
+          data_base64 = EXCLUDED.data_base64,
+          updated_at = EXCLUDED.updated_at
       `
     }
     return assets.length

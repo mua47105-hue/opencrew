@@ -116,6 +116,41 @@ describe("OpenCrew v3 E2E", () => {
       expect(spaRes.status).toBe(200)
       expect(await spaRes.text()).toContain("Hello OpenCrew v3")
 
+      // P2-3: mode=merge single-file upload preserves existing styles.css while adding extra.js
+      const mergeFd = new FormData()
+      mergeFd.append("mode", "merge")
+      mergeFd.append("file", new File(["console.log('merged')"], "extra.js", { type: "application/javascript" }))
+      const mergeRes = await fetch(`${base}/api/sessions/portfolio-site/preview`, {
+        method: "POST",
+        headers: authHdr,
+        body: mergeFd,
+      })
+      expect(mergeRes.status).toBe(200)
+      const stillCss = await fetch(`${base}/preview/portfolio-site/styles.css`, { headers: authHdr })
+      expect(stillCss.status).toBe(200)
+      const mergedJs = await fetch(`${base}/preview/portfolio-site/extra.js`, { headers: authHdr })
+      expect(mergedJs.status).toBe(200)
+
+      // P1-1: malformed tar.gz returns 400 (not 500)
+      const badFd = new FormData()
+      badFd.append("bundle", new File([new Uint8Array([1, 2, 3, 4])], "corrupt.tar.gz", { type: "application/gzip" }))
+      const badRes = await fetch(`${base}/api/sessions/portfolio-site/preview`, {
+        method: "POST",
+        headers: authHdr,
+        body: badFd,
+      })
+      expect(badRes.status).toBe(400)
+
+      // P1-1: oversized (>15MB) bundle returns 413 (not 500)
+      const bigFd = new FormData()
+      bigFd.append("bundle", new File([new Uint8Array(16 * 1024 * 1024)], "big.tar.gz", { type: "application/gzip" }))
+      const bigRes = await fetch(`${base}/api/sessions/portfolio-site/preview`, {
+        method: "POST",
+        headers: authHdr,
+        body: bigFd,
+      })
+      expect(bigRes.status).toBe(413)
+
       // Delete custom session
       const delRes = await fetch(`${base}/api/sessions/portfolio-site`, { method: "DELETE", headers: authHdr })
       expect(delRes.status).toBe(200)

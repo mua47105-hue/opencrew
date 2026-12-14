@@ -136,14 +136,13 @@ if (cmd === "hub") {
   })
   daemon.start()
 
-  process.on("SIGINT", () => {
+  const stopDaemon = () => {
     daemon.stop()
     process.exit(0)
-  })
-  process.on("SIGTERM", () => {
-    daemon.stop()
-    process.exit(0)
-  })
+  }
+  process.on("SIGINT", stopDaemon)
+  process.on("SIGTERM", stopDaemon)
+  process.on("SIGHUP", stopDaemon)
 } else {
   console.error(`Unknown command: ${cmd}`)
   printHelp()

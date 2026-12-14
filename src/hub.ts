@@ -452,34 +452,45 @@ export class CrewHub {
           const form = await req.formData()
           const bundle = form.get("bundle")
           const singleFile = form.get("file")
+          const mergeMode = String(form.get("mode") || "").toLowerCase() === "merge"
 
-          if (bundle instanceof File) {
-            const buf = Buffer.from(await bundle.arrayBuffer())
-            const assets = extractTarGzBundle(buf)
-            fileCount = await this.store.savePreviewAssets(slug, assets)
-          } else if (singleFile instanceof File) {
-            const buf = Buffer.from(await singleFile.arrayBuffer())
-            if (buf.byteLength > MAX_UPLOAD_BYTES) {
-              return Response.json({ error: "Preview file exceeds 10 MB limit" }, { status: 413 })
-            }
-            const rawName = singleFile.name || "index.html"
-            const isTar = /\.t(ar\.)?gz$/i.test(rawName)
-            if (isTar) {
+          try {
+            if (bundle instanceof File) {
+              const buf = Buffer.from(await bundle.arrayBuffer())
               const assets = extractTarGzBundle(buf)
-              fileCount = await this.store.savePreviewAssets(slug, assets)
+              fileCount = await this.store.savePreviewAssets(slug, assets, mergeMode)
+            } else if (singleFile instanceof File) {
+              const buf = Buffer.from(await singleFile.arrayBuffer())
+              if (buf.byteLength > MAX_UPLOAD_BYTES) {
+                return Response.json({ error: "Preview file exceeds 10 MB limit" }, { status: 413 })
+              }
+              const rawName = singleFile.name || "index.html"
+              const isTar = /\.t(ar\.)?gz$/i.test(rawName)
+              if (isTar) {
+                const assets = extractTarGzBundle(buf)
+                fileCount = await this.store.savePreviewAssets(slug, assets, mergeMode)
+              } else {
+                const norm = normalizeAssetPath(!mergeMode && rawName.endsWith(".html") ? "index.html" : rawName) || "index.html"
+                fileCount = await this.store.savePreviewAssets(
+                  slug,
+                  [
+                    {
+                      path: norm,
+                      mimeType: singleFile.type || guessMimeType(norm),
+                      sizeBytes: buf.byteLength,
+                      dataBase64: buf.toString("base64"),
+                    },
+                  ],
+                  mergeMode,
+                )
+              }
             } else {
-              const norm = normalizeAssetPath(rawName.endsWith(".html") ? "index.html" : rawName) || "index.html"
-              fileCount = await this.store.savePreviewAssets(slug, [
-                {
-                  path: norm,
-                  mimeType: singleFile.type || guessMimeType(norm),
-                  sizeBytes: buf.byteLength,
-                  dataBase64: buf.toString("base64"),
-                },
-              ])
+              return Response.json({ error: "Upload a 'bundle' (.tar.gz) or 'file' (index.html)" }, { status: 400 })
             }
-          } else {
-            return Response.json({ error: "Upload a 'bundle' (.tar.gz) or 'file' (index.html)" }, { status: 400 })
+          } catch (extractErr) {
+            const msg = extractErr instanceof Error ? extractErr.message : String(extractErr)
+            const status = /exceeds \d+ MB limit/i.test(msg) ? 413 : 400
+            return Response.json({ error: msg }, { status })
           }
         } else {
           return Response.json({ error: "Unsupported content-type for preview upload" }, { status: 400 })
@@ -1229,7 +1240,19 @@ export class CrewHub {
         if (now - prev >= cooldown) {
           this.lastErrorAnnounced.set(dedupKey, now)
           const label = frame.code === "rate_limit" ? "Rate/usage limit hit" : "ACP error"
-          await this.postSystemMessage(frame.channel, `${agentName} — ${label}: ${frame.message.slice(0, 260)}`)
+          const tag = frame.code === "rate_limit" ? `[RATE_LIMIT agent=${agentName}] ` : ""
+          const notice = await this.postSystemMessage(
+            frame.channel,
+            `${tag}${agentName} — ${label}: ${frame.message.slice(0, 260)}`,
+          )
+          // P2-1 Failover: if a worker hits rate_limit in a session channel, notify connected @boss so it can reassign
+          if (frame.code === "rate_limit" && !frame.channel.startsWith("dm:")) {
+            const agents = await this.store.listAgents()
+            const boss = agents.find((a) => a.role === "boss")
+            if (boss && boss.name !== agentName && !boss.rateLimited && this.agentSockets.has(boss.name)) {
+              await this.dispatchToConnectedAgent(boss.name, frame.channel, notice)
+            }
+          }
         }
         break
       }

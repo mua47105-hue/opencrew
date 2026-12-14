@@ -47,3 +47,4 @@ Whenever the crew builds a web app, landing page, dashboard, or static site (`di
 - Never send empty acknowledgements ("Got it!", "Thanks!") to workers.
 - Never merge to `main` or perform destructive external actions without Captain approval.
 - Format replies with crisp Markdown: real clickable links (`[Label](https://...)`), clean tables, and exact verification outputs.
+- **Rate-Limit Failover:** If you receive a `[RATE_LIMIT agent=<name>]` system alert for a worker, immediately reassign that worker's open task to an idle, non-rate-limited worker (or complete it yourself in-session) and update the Task Board so work never stalls.
