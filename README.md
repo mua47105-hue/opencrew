@@ -1,74 +1,31 @@
-# OpenCrew
+# OpenCrew v2 (Render Edition)
 
-Self-hosted, zero-dependency multi-sandbox ACP chatroom & orchestration hub for **OpenCode** crews.
-
-Run **1 Boss + N Workers** across separate Linux sandboxes—each with its own authenticated OpenCode account and independent quota, zero SSH keys required between sandboxes, and one live web interface where you can watch and steer every agent.
+Self-hosted, zero-dependency **Bun + Postgres/SQLite** multi-sandbox **Agent Client Protocol (ACP)** control plane for **OpenCode** crews.
 
 ## Architecture
 
-- **`opencrew hub`** (runs on Sandbox #1): Lightweight Bun + SQLite HTTP/WebSocket server hosting the Web UI, `#main-board`, direct agent channels (`@boss`, `@worker-2`, ...), anti-loop `@mention` routing, and an automatic Task Board.
-- **`opencrew agent`** (runs on every sandbox): Connects **outbound** to the Hub over WebSocket and drives that sandbox's local `opencode acp` process over JSON-RPC stdio. Consumes **0 LLM quota while idle**.
+- **Permanent Render Hub (`src/hub.ts`):** Runs on Render Free Tier (512 MB RAM / 1 vCPU) backed by Postgres (`Bun.SQL` via `DATABASE_URL`) or local SQLite (`bun:sqlite`).
+- **Hub-Owned SSH Auto-Wake (`src/ssh-wake.ts`):** When sandboxes are asleep and you message `@boss` (or `@boss` delegates to `@worker-2`), the Hub queues the prompt in `pending_dispatches`, wakes the target Instabox sandbox via SSH (`none`, `key`, or `password` auth), starts `opencrew` inside `tmux`, and delivers the queued prompt automatically once the agent connects. No sandbox ever holds SSH keys to another sandbox.
+- **AES-256-GCM Vault (`src/crypto.ts`):** Encrypts SSH private keys/passwords and GitHub PATs at rest using `OPENCREW_MASTER_KEY`. Secrets are write-only and never returned to the browser.
+- **Shared File Vault (`/api/files`):** Drag-and-drop upload in the Web UI (up to 10 MB/file) and `curl` upload/download from any sandbox using `$OPENCREW_HUB` and `$OPENCREW_TOKEN`. Code sharing stays on isolated Git branches (`crew/<task>`).
+- **Mission Control Web UI (`web/index.html`):** Industrial dark console with Command Chat + Task Board, 4-Sandbox Live Fleet Grid (RTT `ms`, OpenCode auth status, Git setup, Wake/Stop/Probe), Shared File Vault, and Sandboxes & Secrets Control Plane.
 
-## Quick Start (4 Sandboxes, Zero Inter-Sandbox SSH)
-
-### Step 1: On every sandbox (1 through 4)
-
-```bash
-git clone <YOUR_OPENCREW_REPO_URL> opencrew
-cd opencrew
-bash install.sh
-
-# Authenticate this sandbox's own OpenCode account (independent quota!)
-opencode auth login
-
-# Clone your target project repo on this sandbox
-git clone https://github.com/<you>/<your-project>.git ~/workspace/project
-```
-
-### Step 2: Start the Hub + Boss on Sandbox #1
-
-Open two `tmux` panes (or windows) on Sandbox #1:
+## Quick Start (Local)
 
 ```bash
-# Pane 1: Start the Hub (prints your Access Token)
-bun run hub -- --port 3100 --token YOUR_SECRET_TOKEN
-
-# Pane 2: Start @boss pointing at your project folder
-bun run agent -- --name boss --role boss --hub http://127.0.0.1:3100 --token YOUR_SECRET_TOKEN --cwd ~/workspace/project
+bun run hub -- --port 3100 --password my-pass --token my-agent-token
 ```
 
-### Step 3: Expose Sandbox #1's Hub to Sandboxes #2–4 (pick ONE)
+## Deploy on Render
 
-- **Option A — Private IP / Tailscale (recommended):** Use `ws://<SANDBOX1_IP>:3100`.
-- **Option B — Zero-config Cloudflare Quick Tunnel (works behind any firewall/NAT):**
-  ```bash
-  cloudflared tunnel --url http://127.0.0.1:3100
-  ```
-  This prints a temporary `https://something.trycloudflare.com` URL. Use that URL for both your browser and your workers (`--hub https://something.trycloudflare.com`).
+Uses `Dockerfile` + `render.yaml` with:
+- `OPENCREW_PASSWORD` — Human Web UI password
+- `OPENCREW_TOKEN` — Shared Bearer token for sandbox agents & `curl` API calls
+- `OPENCREW_MASTER_KEY` — 64-char hex AES-256-GCM master key
+- `DATABASE_URL` — Render Postgres connection string
+- `OPENCREW_PUBLIC_URL` — External Render URL (auto-detected from `RENDER_EXTERNAL_URL`)
 
-### Step 4: Connect Sandboxes #2, #3, #4 as Workers
-
-On each worker sandbox (inside `tmux`):
-
-```bash
-# Sandbox #2
-bun run agent -- --name worker-2 --role worker --hub https://<HUB_URL> --token YOUR_SECRET_TOKEN --cwd ~/workspace/project
-
-# Sandbox #3
-bun run agent -- --name worker-3 --role worker --hub https://<HUB_URL> --token YOUR_SECRET_TOKEN --cwd ~/workspace/project
-
-# Sandbox #4
-bun run agent -- --name worker-4 --role worker --hub https://<HUB_URL> --token YOUR_SECRET_TOKEN --cwd ~/workspace/project
-```
-
-### Step 5: Open the Web UI and ship
-
-1. Open `http://<SANDBOX1_IP>:3100` (or your `trycloudflare.com` URL, or `ssh -L 3100:127.0.0.1:3100 sandbox1` -> `http://127.0.0.1:3100`) in your browser.
-2. Enter your `YOUR_SECRET_TOKEN`.
-3. Confirm `@boss`, `@worker-2`, `@worker-3`, and `@worker-4` show green `idle` dots in the left sidebar.
-4. Post your project goal in `#main-board` tagging `@boss`. Watch all workers code in parallel, or click any worker in the sidebar to message it directly.
-
-## Development & Tests
+## Tests
 
 ```bash
 bun test

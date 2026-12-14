@@ -23,16 +23,26 @@ function parseFlags(argv: string[]): Record<string, string | boolean> {
 }
 
 function printHelp(): void {
-  console.log(`OpenCrew — Self-hosted multi-sandbox ACP chatroom for OpenCode crews
+  console.log(`OpenCrew v2 — Render-hosted multi-sandbox ACP control plane for OpenCode crews
 
 Usage:
-  bun run hub   [--port 3100] [--host 0.0.0.0] [--token <secret>] [--db ./data/crew.db] [--max-hops 6]
+  bun run hub   [--port 3100] [--host 0.0.0.0] [--token <secret>] [--password <pass>] [--db ./data/crew.db] [--max-hops 6]
   bun run agent --name <name> --role <boss|worker> --hub <ws-or-http-url> --token <secret> [--cwd <dir>] [--safe-mode]
 
-Environment variables:
-  OPENCREW_TOKEN   Shared secret token for Web UI and agents
-  OPENCREW_HUB     Hub URL (e.g. ws://127.0.0.1:3100 or wss://your-tunnel.trycloudflare.com)
-  OPENCODE_PATH    Optional absolute path to the opencode binary
+Environment variables (Hub):
+  PORT                 HTTP port (Render sets this automatically; default 3100)
+  OPENCREW_PASSWORD    Human login password for Web UI (defaults to OPENCREW_TOKEN)
+  OPENCREW_TOKEN       Shared Bearer token for agents & API curl calls
+  OPENCREW_MASTER_KEY  AES-256-GCM master encryption key for Secrets & SSH Vault
+  DATABASE_URL         Postgres connection string (optional; uses local SQLite if unset)
+  OPENCREW_PUBLIC_URL  External HTTPS URL (auto-detects RENDER_EXTERNAL_URL)
+
+Environment variables (Agent):
+  OPENCREW_NAME        Agent name (boss, worker-2, worker-3, worker-4)
+  OPENCREW_ROLE        boss | worker
+  OPENCREW_HUB         Hub HTTPS or WSS URL
+  OPENCREW_TOKEN       Shared Bearer token
+  OPENCODE_PATH        Optional absolute path to opencode binary
 `)
 }
 
@@ -45,26 +55,40 @@ if (!cmd || cmd === "help" || flags.help) {
 }
 
 if (cmd === "hub") {
-  const port = Number(flags.port || process.env.OPENCREW_PORT || 3100)
+  const port = Number(flags.port || process.env.PORT || process.env.OPENCREW_PORT || 3100)
   const host = String(flags.host || process.env.OPENCREW_HOST || "0.0.0.0")
   const token = String(flags.token || process.env.OPENCREW_TOKEN || randomBytes(18).toString("hex"))
+  const password = String(flags.password || process.env.OPENCREW_PASSWORD || token)
+  const masterKey = String(flags["master-key"] || process.env.OPENCREW_MASTER_KEY || token)
   const dbPath = resolve(String(flags.db || process.env.OPENCREW_DB || "./data/crew.db"))
+  const databaseUrl = String(flags["database-url"] || process.env.DATABASE_URL || "")
+  const publicUrl = String(flags["public-url"] || process.env.OPENCREW_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "")
   const maxHops = Number(flags["max-hops"] || process.env.OPENCREW_MAX_HOPS || 6)
 
-  const hub = new CrewHub({ port, host, token, dbPath, maxHops })
-  const info = hub.start()
-
-  console.log(`\nOpenCrew Hub running at ${info.url}`)
-  console.log(`Access Token: ${token}`)
-  console.log(`\nConnect your Boss (Sandbox #1):`)
-  console.log(`  bun run agent -- --name boss --role boss --hub http://127.0.0.1:${info.port} --token ${token} --cwd /path/to/repo`)
-  console.log(`\nConnect a Worker (Sandboxes #2-4):`)
-  console.log(`  bun run agent -- --name worker-2 --role worker --hub ws://<HUB_HOST>:${info.port} --token ${token} --cwd /path/to/repo\n`)
-
-  process.on("SIGINT", () => {
-    hub.stop()
-    process.exit(0)
+  const hub = new CrewHub({
+    port,
+    host,
+    token,
+    password,
+    masterKey,
+    dbPath,
+    databaseUrl,
+    publicUrl,
+    maxHops,
   })
+
+  const info = await hub.start()
+  console.log(`\nOpenCrew v2 Hub running at ${info.url} (storage=${info.dbKind})`)
+  if (!process.env.OPENCREW_TOKEN) {
+    console.log(`Generated Agent Token: ${token}`)
+  }
+
+  const shutdown = async () => {
+    await hub.stop()
+    process.exit(0)
+  }
+  process.on("SIGINT", shutdown)
+  process.on("SIGTERM", shutdown)
 } else if (cmd === "agent") {
   const name = String(flags.name || process.env.OPENCREW_NAME || "").trim()
   const role = String(flags.role || process.env.OPENCREW_ROLE || "worker").trim() as AgentRole
@@ -97,6 +121,10 @@ if (cmd === "hub") {
   daemon.start()
 
   process.on("SIGINT", () => {
+    daemon.stop()
+    process.exit(0)
+  })
+  process.on("SIGTERM", () => {
     daemon.stop()
     process.exit(0)
   })

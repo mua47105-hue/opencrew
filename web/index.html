@@ -1,604 +1,1366 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenCrew — Multi-Sandbox ACP Chatroom</title>
+  <title>OpenCrew — Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0d1117;
-      --panel: #161b22;
-      --panel-2: #1c222b;
-      --border: #2a323d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #58a6ff;
-      --boss: #a371f7;
-      --worker: #3fb950;
-      --warn: #d29922;
-      --danger: #f85149;
+      --bg: #090a0c;
+      --surface: #111317;
+      --surface-2: #171a20;
+      --surface-3: #1e222a;
+      --border: #242830;
+      --border-strong: #323844;
+      --text: #eceff4;
+      --text-2: #a0a8b8;
+      --text-3: #6b7280;
+      --accent: #3b82f6;
+      --accent-dim: rgba(59, 130, 246, 0.14);
+      --green: #10b981;
+      --green-dim: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-dim: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-dim: rgba(239, 68, 68, 0.14);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius: 6px;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+    button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+    button { cursor: pointer; border: 1px solid transparent; background: none; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+    code, pre, .mono { font-family: var(--font-mono); }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+    /* Login Overlay */
+    #login-screen {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center;
       background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      overflow: hidden;
+      padding: 20px;
     }
-    .sidebar {
-      width: 260px;
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      flex-shrink: 0;
-    }
-    .brand {
-      padding: 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
-    .conn-pill {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: #21262d;
-      color: var(--muted);
-    }
-    .conn-pill.ok { background: rgba(63, 185, 80, 0.16); color: var(--worker); }
-    .section-title {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: var(--muted);
-      padding: 14px 16px 6px;
-    }
-    .nav-list { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; }
-    .nav-item {
-      padding: 8px 10px;
+    .login-card {
+      width: 100%; max-width: 380px;
+      background: var(--surface);
+      border: 1px solid var(--border);
       border-radius: 8px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      margin-bottom: 2px;
-      transition: background 0.12s;
+      padding: 28px;
     }
-    .nav-item:hover { background: var(--panel-2); }
-    .nav-item.active { background: rgba(88, 166, 255, 0.14); color: #fff; }
-    .nav-row { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .dot.idle { background: var(--worker); }
-    .dot.working { background: var(--warn); animation: pulse 1.2s infinite; }
-    .dot.offline { background: #484f58; }
-    .dot.error { background: var(--danger); }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
-    .role-badge {
-      font-size: 10px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      margin-left: auto;
-      background: #21262d;
-      color: var(--muted);
+    .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .brand-mark {
+      width: 28px; height: 28px; border-radius: 6px;
+      background: var(--text); color: var(--bg);
+      display: grid; place-items: center; font-weight: 700; font-family: var(--font-mono); font-size: 13px;
     }
-    .role-badge.boss { background: rgba(163, 113, 247, 0.18); color: var(--boss); }
-    .sub-meta {
-      font-size: 11px;
-      color: var(--muted);
-      padding-left: 16px;
+    .login-card h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .login-card p { color: var(--text-2); font-size: 12.5px; margin-bottom: 20px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field label { font-size: 11.5px; font-weight: 500; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+    .input, select.input, textarea.input {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 8px 10px; color: var(--text); outline: none; width: 100%;
+    }
+    .input:focus { border-color: var(--accent); }
+    textarea.input { resize: vertical; min-height: 74px; font-family: var(--font-mono); font-size: 12px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 12px; border-radius: var(--radius); font-weight: 500; font-size: 12.5px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
-    .main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .topbar {
-      height: 54px;
-      padding: 0 18px;
+    .btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+    .btn-primary:hover { background: #d8dee9; border-color: #d8dee9; }
+    .btn-accent { background: var(--accent-dim); color: #93c5fd; border-color: rgba(59,130,246,0.35); }
+    .btn-accent:hover { background: rgba(59,130,246,0.22); }
+    .btn-danger { background: var(--red-dim); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .btn-danger:hover { background: rgba(239,68,68,0.24); }
+    .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+    .btn-full { width: 100%; padding: 9px 14px; }
+
+    /* App Shell */
+    #app { display: none; height: 100vh; flex-direction: column; }
+    #app.visible { display: flex; }
+
+    header.topbar {
+      height: 48px; flex-shrink: 0;
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--panel);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; gap: 12px;
     }
-    .topbar-left { display: flex; align-items: center; gap: 10px; }
-    .topbar h2 { margin: 0; font-size: 15px; }
-    .topbar-actions { display: flex; gap: 8px; }
-    button {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 6px 11px;
-      font-size: 12px;
-      cursor: pointer;
+    .topbar-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+    .nav-tabs { display: flex; align-items: center; gap: 2px; }
+    .nav-tab {
+      padding: 6px 11px; border-radius: var(--radius); color: var(--text-2); font-size: 12.5px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 6px;
     }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); color: #0d1117; border-color: var(--accent); font-weight: 600; }
-    button.danger { color: var(--danger); }
-    .messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+    .nav-tab:hover { color: var(--text); background: var(--surface-2); }
+    .nav-tab.active { color: var(--text); background: var(--surface-3); border-color: var(--border); }
+    .nav-badge {
+      font-family: var(--font-mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+      background: var(--bg); color: var(--text-2); border: 1px solid var(--border);
     }
+
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+    .conn-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+      border-radius: 99px; background: var(--bg); border: 1px solid var(--border);
+      font-size: 11.5px; font-family: var(--font-mono); color: var(--text-2);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .dot-green { background: var(--green); }
+    .dot-amber { background: var(--amber); }
+    .dot-red { background: var(--red); }
+    .dot-muted { background: var(--text-3); }
+
+    /* Workspace Panes */
+    main.workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+    .view { display: none; width: 100%; height: 100%; min-height: 0; }
+    .view.active { display: flex; }
+
+    /* View 1: Command (Chat + Tasks) */
+    .sidebar {
+      width: 230px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow-y: auto; padding: 12px 8px; gap: 16px;
+    }
+    .sidebar-section-title {
+      font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-3); padding: 0 8px 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .chan-btn {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 8px; border-radius: var(--radius); color: var(--text-2); text-align: left; font-size: 12.5px;
+    }
+    .chan-btn:hover { background: var(--surface-2); color: var(--text); }
+    .chan-btn.active { background: var(--surface-3); color: var(--text); font-weight: 500; }
+    .chan-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .chan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rtt-mini { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+
+    .chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+    .chat-header {
+      height: 44px; flex-shrink: 0; border-bottom: 1px solid var(--border);
+      padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+      background: var(--bg);
+    }
+    .chat-title { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+    .chat-sub { font-size: 11.5px; color: var(--text-3); font-family: var(--font-mono); }
+
+    .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .msg {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      max-width: 860px;
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 10px 12px; border-radius: var(--radius);
+      border: 1px solid var(--border); background: var(--surface);
+      max-width: 920px;
     }
-    .msg.human { border-left: 3px solid var(--accent); }
-    .msg.boss { border-left: 3px solid var(--boss); }
-    .msg.worker { border-left: 3px solid var(--worker); }
-    .msg.system { border-left: 3px solid var(--warn); background: rgba(210, 153, 34, 0.08); }
-    .msg-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 6px;
-      font-size: 12px;
-    }
-    .sender { font-weight: 700; }
-    .sender.boss { color: var(--boss); }
-    .sender.worker { color: var(--worker); }
-    .sender.human { color: var(--accent); }
-    .ts { color: var(--muted); font-size: 11px; margin-left: auto; }
-    .msg-body {
-      font-size: 14px;
-      line-height: 1.55;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .msg-body code {
-      background: #0d1117;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-    }
-    .msg-body pre {
-      background: #0d1117;
-      padding: 10px;
-      border-radius: 6px;
-      overflow-x: auto;
-      border: 1px solid var(--border);
-    }
-    .tool-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .msg.human { border-color: rgba(59,130,246,0.3); background: rgba(59,130,246,0.06); align-self: flex-end; width: min(760px, 92%); }
+    .msg.system { background: transparent; border-style: dashed; border-color: var(--border); color: var(--text-2); font-size: 12px; padding: 7px 10px; }
+    .msg.stream { border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.04); }
+    .msg-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+    .msg-sender { font-weight: 600; font-family: var(--font-mono); }
+    .msg-sender.boss { color: #93c5fd; }
+    .msg-sender.worker { color: #6ee7b7; }
+    .msg-sender.human { color: var(--text); }
+    .msg-sender.system { color: var(--amber); }
+    .msg-time { color: var(--text-3); font-family: var(--font-mono); font-size: 10.5px; }
+    .msg-body { white-space: pre-wrap; word-break: break-word; color: var(--text); font-size: 13px; }
+    .msg-body .mention { color: #93c5fd; font-family: var(--font-mono); font-weight: 500; }
     .tool-pill {
-      font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      background: #0d1117;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      padding: 2px 8px;
-      border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
+      padding: 3px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 11px; color: var(--amber); width: fit-content;
     }
-    .tool-pill.running { border-color: var(--warn); color: var(--warn); }
+
     .composer {
-      padding: 12px 18px 16px;
-      border-top: 1px solid var(--border);
-      background: var(--panel);
+      flex-shrink: 0; border-top: 1px solid var(--border); background: var(--surface);
+      padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;
     }
-    .quick-mentions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-    .mention-chip {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: #0d1117;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      cursor: pointer;
+    .composer-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 3px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
     }
-    .mention-chip:hover { color: var(--text); border-color: var(--accent); }
-    .composer-row { display: flex; gap: 10px; }
-    textarea {
-      flex: 1;
-      resize: none;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-family: inherit;
-      font-size: 14px;
-      min-height: 44px;
-      max-height: 160px;
+    .chip:hover { color: var(--text); border-color: var(--border-strong); }
+    .composer-row { display: flex; gap: 8px; align-items: flex-end; }
+    .composer textarea {
+      flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 9px 11px; color: var(--text); resize: none; min-height: 42px; max-height: 160px; outline: none;
+      line-height: 1.4;
     }
-    textarea:focus { outline: none; border-color: var(--accent); }
-    .tasks-panel {
-      width: 290px;
-      background: var(--panel);
-      border-left: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      flex-shrink: 0;
+    .composer textarea:focus { border-color: var(--accent); }
+
+    /* Right Task Board */
+    .tasks-pane {
+      width: 290px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0;
     }
-    .tasks-list { padding: 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    .pane-header {
+      height: 44px; flex-shrink: 0; padding: 0 12px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px;
+    }
+    .tasks-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     .task-card {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      font-size: 12.5px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px;
+      display: flex; flex-direction: column; gap: 6px;
     }
-    .task-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .task-status {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 999px;
-      text-transform: uppercase;
-      font-weight: 600;
-      background: #21262d;
-      color: var(--muted);
+    .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+    .task-title { font-weight: 500; font-size: 12.5px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px;
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; border: 1px solid transparent;
     }
-    .task-status.in_progress { background: rgba(210, 153, 34, 0.18); color: var(--warn); }
-    .task-status.pr_ready, .task-status.done { background: rgba(63, 185, 80, 0.18); color: var(--worker); }
-    .task-status.blocked { background: rgba(248, 81, 73, 0.18); color: var(--danger); }
+    .badge-queued { background: var(--surface-2); color: var(--text-2); border-color: var(--border); }
+    .badge-in_progress { background: var(--accent-dim); color: #93c5fd; border-color: rgba(59,130,246,0.3); }
+    .badge-pr_ready { background: var(--amber-dim); color: #fcd34d; border-color: rgba(245,158,11,0.3); }
+    .badge-done { background: var(--green-dim); color: #6ee7b7; border-color: rgba(16,185,129,0.3); }
+    .badge-blocked { background: var(--red-dim); color: #fca5a5; border-color: rgba(239,68,68,0.3); }
+    .task-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 8px; }
+    .task-meta a { color: #93c5fd; text-decoration: none; }
+    .task-meta a:hover { text-decoration: underline; }
+
+    /* Full-width Scrollable Views (Fleet, Files, Control Plane) */
+    .scroll-view {
+      flex: 1; overflow-y: auto; padding: 22px 24px; display: flex; flex-direction: column; gap: 20px;
+      max-width: 1320px; margin: 0 auto; width: 100%;
+    }
+    .view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .view-head h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .view-head p { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+    .actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Fleet Grid */
+    .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+    .fleet-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .fleet-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .fleet-name { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-weight: 600; font-size: 14px; }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+    .kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .kv-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
+    .kv-v { font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fleet-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* Tables & Panels */
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .panel-title { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--text-3); padding: 8px 10px; border-bottom: 1px solid var(--border);
+    }
+    td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Dropzone */
+    .dropzone {
+      border: 1px dashed var(--border-strong); border-radius: 8px; padding: 26px;
+      text-align: center; background: var(--surface); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: var(--accent-dim); }
+    .dropzone p { color: var(--text-2); font-size: 12.5px; margin-top: 4px; }
+
+    /* Form Grid */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .split-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
+    .code-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 10px 12px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2);
+      overflow-x: auto; white-space: pre;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 18px; right: 18px; z-index: 200;
+      background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--text);
+      padding: 10px 14px; border-radius: var(--radius); font-size: 12.5px;
+      opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity 0.16s, transform 0.16s;
+      max-width: 420px;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Modal */
     .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.72);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 20;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 150;
+      display: none; align-items: center; justify-content: center; padding: 16px;
     }
+    .modal-backdrop.open { display: flex; }
     .modal {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 22px;
-      width: 360px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 20px; display: flex; flex-direction: column; gap: 14px;
     }
-    .modal input {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 9px 10px;
-      font-size: 14px;
-    }
-    .hidden { display: none !important; }
+    .modal h3 { font-size: 14.5px; font-weight: 600; }
+
     @media (max-width: 960px) {
-      .tasks-panel { display: none; }
-      .sidebar { width: 200px; }
+      .tasks-pane { display: none; }
+      .split-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      .sidebar { width: 170px; }
+      .conn-pill .hide-sm { display: none; }
     }
   </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand">
-      <h1>OpenCrew</h1>
-      <span id="connPill" class="conn-pill">Offline</span>
-    </div>
-    <div class="section-title">Board</div>
-    <ul class="nav-list" id="boardList" style="flex: 0 0 auto;"></ul>
-    <div class="section-title">Sandboxes</div>
-    <ul class="nav-list" id="agentList"></ul>
-  </aside>
-
-  <main class="main">
-    <div class="topbar">
-      <div class="topbar-left">
-        <h2 id="channelTitle">#main-board</h2>
-        <span id="channelSub" class="sub-meta" style="padding:0"></span>
+  <!-- Login Gate -->
+  <div id="login-screen">
+    <form class="login-card" id="login-form">
+      <div class="login-brand">
+        <div class="brand-mark">OC</div>
+        <div>
+          <h1>OpenCrew Mission Control</h1>
+        </div>
       </div>
-      <div class="topbar-actions" id="channelActions"></div>
-    </div>
-    <div class="messages" id="messages"></div>
-    <div class="composer">
-      <div class="quick-mentions" id="quickMentions"></div>
-      <div class="composer-row">
-        <textarea id="input" rows="2" placeholder="Message #main-board (tip: tag @boss or @worker-2)..."></textarea>
-        <button class="primary" id="sendBtn">Send</button>
+      <p>Sign in with your hub password to access the sandbox fleet, encrypted secrets vault, and live ACP channels.</p>
+      <div class="field">
+        <label for="login-password">Hub Password</label>
+        <input id="login-password" class="input" type="password" placeholder="Enter OPENCREW_PASSWORD" autocomplete="current-password" required />
       </div>
-    </div>
-  </main>
-
-  <aside class="tasks-panel">
-    <div class="brand">
-      <h1>Task Board</h1>
-      <span id="taskCount" class="conn-pill">0</span>
-    </div>
-    <div class="tasks-list" id="tasksList"></div>
-  </aside>
-
-  <div class="modal-backdrop hidden" id="authModal">
-    <div class="modal">
-      <h2 style="margin:0;font-size:17px;">Connect to OpenCrew Hub</h2>
-      <p style="margin:0;font-size:13px;color:var(--muted);">Enter the Access Token printed when you started <code>opencrew hub</code>.</p>
-      <input id="tokenInput" type="password" placeholder="Access Token" />
-      <div id="authErr" style="font-size:12px;color:var(--danger);"></div>
-      <button class="primary" id="authSubmit">Connect</button>
-    </div>
+      <div id="login-error" style="color:#fca5a5;font-size:12px;margin-bottom:10px;display:none;"></div>
+      <button type="submit" class="btn btn-primary btn-full">Unlock Control Plane</button>
+    </form>
   </div>
+
+  <!-- Main App -->
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark" style="width:22px;height:22px;font-size:11px;">OC</div>
+          <span>OpenCrew</span>
+        </div>
+        <nav class="nav-tabs">
+          <button class="nav-tab active" data-view="command">Command</button>
+          <button class="nav-tab" data-view="fleet">Fleet <span class="nav-badge" id="nav-fleet-count">0/0</span></button>
+          <button class="nav-tab" data-view="files">File Vault <span class="nav-badge" id="nav-files-count">0</span></button>
+          <button class="nav-tab" data-view="settings">Sandboxes &amp; Secrets</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <span class="conn-pill" id="conn-pill">
+          <span class="dot dot-muted" id="conn-dot"></span>
+          <span id="conn-text">connecting</span>
+          <span class="hide-sm" id="db-kind-badge"></span>
+        </span>
+        <button class="btn btn-danger btn-sm" id="btn-stop-all" title="Cancel all active turns and stop sandbox sessions">STOP ALL</button>
+        <button class="btn btn-sm" id="btn-logout">Lock</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- VIEW 1: COMMAND (CHAT + TASKS) -->
+      <section class="view active" id="view-command">
+        <aside class="sidebar">
+          <div>
+            <div class="sidebar-section-title">Channels</div>
+            <div id="channel-list"></div>
+          </div>
+          <div>
+            <div class="sidebar-section-title">Direct Messages</div>
+            <div id="dm-list"></div>
+          </div>
+        </aside>
+
+        <div class="chat-col">
+          <div class="chat-header">
+            <div class="chat-title">
+              <span id="active-channel-title">#main-board</span>
+              <span class="chat-sub" id="active-channel-sub"></span>
+            </div>
+            <div class="actions-row" id="channel-controls"></div>
+          </div>
+          <div class="messages" id="messages"></div>
+          <div class="composer">
+            <div class="composer-tools" id="mention-chips"></div>
+            <div class="composer-row">
+              <input type="file" id="chat-file-input" style="display:none" />
+              <button class="btn btn-sm" id="btn-chat-attach" title="Upload file to Shared Vault and reference in chat">+ File</button>
+              <textarea id="composer-input" rows="1" placeholder="Message #main-board (default routes to @boss; offline sandboxes auto-wake via SSH)..."></textarea>
+              <button class="btn btn-primary" id="btn-send">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="tasks-pane">
+          <div class="pane-header">
+            <span>Task Board</span>
+            <button class="btn btn-sm" id="btn-new-task">+ Task</button>
+          </div>
+          <div class="tasks-list" id="tasks-list"></div>
+        </aside>
+      </section>
+
+      <!-- VIEW 2: FLEET GRID -->
+      <section class="view" id="view-fleet">
+        <div class="scroll-view">
+          <div class="view-head">
+            <div>
+              <h2>Sandbox Fleet Telemetry</h2>
+              <p>Live WebSocket latency, OpenCode auth status, active Git branch, and 1-click SSH lifecycle controls.</p>
+            </div>
+            <div class="actions-row">
+              <button class="btn btn-primary" id="btn-wake-all">Wake All Sandboxes</button>
+              <button class="btn" id="btn-probe-all">Probe All</button>
+              <button class="btn btn-danger" id="btn-fleet-stop-all">Stop All</button>
+            </div>
+          </div>
+          <div class="fleet-grid" id="fleet-grid"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SHARED FILE VAULT -->
+      <section class="view" id="view-files">
+        <div class="scroll-view">
+          <div class="view-head">
+            <div>
+              <h2>Shared File Vault</h2>
+              <p>Upload specs, screenshots, logs, or datasets (up to 10 MB). Every sandbox can fetch them directly via curl.</p>
+            </div>
+          </div>
+          <div class="dropzone" id="file-dropzone">
+            <input type="file" id="vault-file-input" style="display:none" />
+            <strong>Drop a file here or click to upload</strong>
+            <p>Stored persistently in the Hub database. Agents receive file IDs and curl commands automatically in context.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-title"><span>Vault Inventory</span><span class="mono" style="color:var(--text-3);font-size:11.5px;" id="vault-summary"></span></div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>Filename</th><th>ID</th><th>Size</th><th>Uploaded By</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="files-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SANDBOXES & SECRETS CONTROL PLANE -->
+      <section class="view" id="view-settings">
+        <div class="scroll-view">
+          <div class="view-head">
+            <div>
+              <h2>Sandboxes &amp; Encrypted Secrets</h2>
+              <p>SSH credentials and tokens are encrypted at rest with AES-256-GCM. Secrets are write-only and never returned to the browser.</p>
+            </div>
+          </div>
+
+          <div class="split-2">
+            <!-- Sandboxes Panel -->
+            <div class="panel">
+              <div class="panel-title"><span>Register / Update Instabox Sandbox</span></div>
+              <form id="sandbox-form" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Agent Name</label>
+                    <input class="input mono" id="sb-name" placeholder="boss or worker-2" required />
+                  </div>
+                  <div class="field">
+                    <label>Role</label>
+                    <select class="input" id="sb-role">
+                      <option value="worker">worker</option>
+                      <option value="boss">boss</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>SSH Host</label>
+                    <input class="input mono" id="sb-host" placeholder="ssh.instabox.example" required />
+                  </div>
+                  <div class="field">
+                    <label>SSH Port</label>
+                    <input class="input mono" id="sb-port" type="number" value="22" />
+                  </div>
+                  <div class="field">
+                    <label>SSH User</label>
+                    <input class="input mono" id="sb-user" placeholder="root or sandbox-id" required />
+                  </div>
+                  <div class="field">
+                    <label>SSH Auth Mode</label>
+                    <select class="input" id="sb-auth-mode">
+                      <option value="none">none (Instabox default)</option>
+                      <option value="key">key (Private PEM)</option>
+                      <option value="password">password</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Workspace Directory</label>
+                    <input class="input mono" id="sb-workdir" value="/data/home/workspace/project" />
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-size:12.5px;color:var(--text);">
+                      <input type="checkbox" id="sb-autowake" checked />
+                      Auto-wake via SSH when @mentioned offline
+                    </label>
+                  </div>
+                </div>
+                <div class="field" id="sb-secret-wrap" style="display:none;">
+                  <label id="sb-secret-label">SSH Private Key / Password (leave blank on edit to keep existing)</label>
+                  <textarea class="input" id="sb-secret" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+                </div>
+                <div class="actions-row">
+                  <button type="submit" class="btn btn-primary">Save Sandbox</button>
+                  <button type="button" class="btn" id="sb-reset-btn">Clear Form</button>
+                </div>
+              </form>
+
+              <div style="overflow-x:auto;margin-top:6px;">
+                <table>
+                  <thead>
+                    <tr><th>Name</th><th>Role</th><th>SSH Target</th><th>Auth</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="sandboxes-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Secrets Vault Panel -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div class="panel">
+                <div class="panel-title"><span>Encrypted Secrets Vault</span></div>
+                <form id="secret-form" style="display:flex;flex-direction:column;gap:10px;">
+                  <div class="field">
+                    <label>Secret Key (e.g. GITHUB_PAT)</label>
+                    <input class="input mono" id="sec-key" placeholder="GITHUB_PAT" required />
+                  </div>
+                  <div class="field">
+                    <label>Secret Value (write-only)</label>
+                    <input class="input mono" id="sec-val" type="password" placeholder="Paste token or API key" required />
+                  </div>
+                  <button type="submit" class="btn btn-primary">Encrypt &amp; Save Secret</button>
+                </form>
+                <table>
+                  <thead><tr><th>Key</th><th>Masked</th><th></th></tr></thead>
+                  <tbody id="secrets-tbody"></tbody>
+                </table>
+              </div>
+
+              <div class="panel">
+                <div class="panel-title"><span>Manual Agent Connect</span><button class="btn btn-sm" id="btn-load-cmd">Reveal Command</button></div>
+                <div class="code-box" id="manual-cmd-box">Click "Reveal Command" to fetch the ready-to-paste bun run agent command for this Hub.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Git Setup Modal -->
+  <div class="modal-backdrop" id="git-modal">
+    <form class="modal" id="git-form">
+      <h3>Git Clone &amp; Branch Setup — <span class="mono" id="git-modal-name"></span></h3>
+      <p style="color:var(--text-2);font-size:12px;">Uses your encrypted <code>GITHUB_PAT</code> secret automatically if saved in the vault.</p>
+      <div class="field">
+        <label>Repository URL (optional if already cloned)</label>
+        <input class="input mono" id="git-repo-url" placeholder="https://github.com/user/repo.git" />
+      </div>
+      <div class="field">
+        <label>Checkout / Create Branch</label>
+        <input class="input mono" id="git-branch" placeholder="crew/feature-1" />
+      </div>
+      <div class="actions-row" style="justify-content:flex-end;">
+        <button type="button" class="btn" id="git-modal-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Run via SSH</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- New Task Modal -->
+  <div class="modal-backdrop" id="task-modal">
+    <form class="modal" id="task-form">
+      <h3>Create / Update Task</h3>
+      <div class="form-grid">
+        <div class="field"><label>Task ID</label><input class="input mono" id="t-id" placeholder="task-1" required /></div>
+        <div class="field"><label>Assignee</label><input class="input mono" id="t-assignee" placeholder="worker-2" /></div>
+      </div>
+      <div class="field"><label>Title</label><input class="input" id="t-title" placeholder="Implement billing webhook" required /></div>
+      <div class="form-grid">
+        <div class="field"><label>Branch</label><input class="input mono" id="t-branch" placeholder="crew/task-1" /></div>
+        <div class="field">
+          <label>Status</label>
+          <select class="input" id="t-status">
+            <option value="queued">queued</option>
+            <option value="in_progress">in_progress</option>
+            <option value="pr_ready">pr_ready</option>
+            <option value="done">done</option>
+            <option value="blocked">blocked</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions-row" style="justify-content:flex-end;">
+        <button type="button" class="btn" id="task-modal-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Task</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast"></div>
 
   <script>
     const state = {
       ws: null,
-      token: localStorage.getItem("opencrew_token") || "",
+      connected: false,
+      dbKind: "",
+      channels: ["main-board"],
       activeChannel: "main-board",
       agents: [],
-      messagesByChannel: { "main-board": [] },
+      sandboxes: [],
+      messagesByChannel: {},
       tasks: [],
-      streams: new Map(),
-    };
-
-    const $ = (id) => document.getElementById(id);
-
-    function esc(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
+      files: [],
+      secrets: [],
+      streams: {}, // streamId -> { channel, agent, text, tool }
+      gitTarget: null,
     }
 
-    function formatBody(text) {
-      let s = esc(text);
-      s = s.replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>");
-      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-      s = s.replace(/@([a-zA-Z0-9_-]+)/g, '<strong style="color:var(--accent)">@$1</strong>');
-      return s;
+    const $ = (id) => document.getElementById(id)
+    let toastTimer = null
+    function toast(msg) {
+      const el = $("toast")
+      el.textContent = msg
+      el.classList.add("show")
+      clearTimeout(toastTimer)
+      toastTimer = setTimeout(() => el.classList.remove("show"), 3200)
     }
 
-    function connect() {
-      if (!state.token) {
-        $("authModal").classList.remove("hidden");
-        return;
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    }
+
+    function fmtBytes(b) {
+      if (b < 1024) return `${b} B`
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
+      return `${(b / (1024 * 1024)).toFixed(2)} MB`
+    }
+
+    function fmtTime(ts) {
+      return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    }
+
+    function statusDotClass(status) {
+      if (status === "idle") return "dot-green"
+      if (status === "working" || status === "waking") return "dot-amber"
+      if (status === "error") return "dot-red"
+      return "dot-muted"
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: { ...(opts.body && !(opts.body instanceof FormData) ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) },
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      return data
+    }
+
+    // ---- Auth Bootstrap ----
+    async function initAuth() {
+      try {
+        const me = await api("/api/me")
+        if (me.authenticated) {
+          showApp()
+          connectWs()
+        }
+      } catch {
+        // Stay on login screen
       }
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${location.host}/ws`);
-      state.ws = ws;
-
-      ws.onopen = () => {
-        ws.send(JSON.stringify({ type: "ui_auth", token: state.token }));
-      };
-
-      ws.onmessage = (ev) => {
-        const frame = JSON.parse(ev.data);
-        if (frame.type === "error") {
-          if (frame.message.toLowerCase().includes("token")) {
-            localStorage.removeItem("opencrew_token");
-            state.token = "";
-            $("authErr").textContent = frame.message;
-            $("authModal").classList.remove("hidden");
-          }
-          return;
-        }
-        if (frame.type === "snapshot") {
-          $("authModal").classList.add("hidden");
-          $("connPill").textContent = "Live";
-          $("connPill").classList.add("ok");
-          state.agents = frame.agents || [];
-          state.messagesByChannel = frame.messagesByChannel || { "main-board": [] };
-          state.tasks = frame.tasks || [];
-          renderAll();
-          return;
-        }
-        if (frame.type === "agents") {
-          state.agents = frame.agents || [];
-          renderSidebar();
-          renderQuickMentions();
-          return;
-        }
-        if (frame.type === "tasks") {
-          state.tasks = frame.tasks || [];
-          renderTasks();
-          return;
-        }
-        if (frame.type === "message") {
-          const m = frame.message;
-          if (!state.messagesByChannel[m.channel]) state.messagesByChannel[m.channel] = [];
-          state.messagesByChannel[m.channel].push(m);
-          // Clear matching stream for this agent+channel
-          for (const [key, val] of state.streams.entries()) {
-            if (val.channel === m.channel && val.agent === m.sender) state.streams.delete(key);
-          }
-          if (m.channel === state.activeChannel) renderMessages();
-          return;
-        }
-        if (frame.type === "stream") {
-          const e = frame.event;
-          if (e.kind === "start") {
-            state.streams.set(e.streamId, { channel: e.channel, agent: e.agent, text: "", tools: [] });
-          } else if (e.kind === "chunk") {
-            const cur = state.streams.get(e.streamId) || { channel: e.channel, agent: e.agent, text: "", tools: [] };
-            cur.text += e.text || "";
-            state.streams.set(e.streamId, cur);
-          } else if (e.kind === "tool") {
-            const cur = state.streams.get(e.streamId) || { channel: e.channel, agent: e.agent, text: "", tools: [] };
-            cur.tools.push({ name: e.toolName, status: e.toolStatus, detail: e.toolDetail });
-            if (cur.tools.length > 8) cur.tools.shift();
-            state.streams.set(e.streamId, cur);
-          } else if (e.kind === "end" || e.kind === "error") {
-            state.streams.delete(e.streamId);
-          }
-          if (e.channel === state.activeChannel) renderMessages();
-        }
-      };
-
-      ws.onclose = () => {
-        $("connPill").textContent = "Offline";
-        $("connPill").classList.remove("ok");
-        if (state.token) setTimeout(connect, 2000);
-      };
     }
 
-    function sendControl(agent, action) {
-      if (!state.ws || state.ws.readyState !== 1) return;
-      state.ws.send(JSON.stringify({ type: "agent_control", agent, action, channel: state.activeChannel }));
+    function showApp() {
+      $("login-screen").style.display = "none"
+      $("app").classList.add("visible")
     }
 
-    function selectChannel(ch) {
-      state.activeChannel = ch;
-      if (!state.messagesByChannel[ch]) state.messagesByChannel[ch] = [];
-      renderAll();
+    $("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault()
+      $("login-error").style.display = "none"
+      try {
+        await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("login-password").value }) })
+        $("login-password").value = ""
+        showApp()
+        connectWs()
+      } catch (err) {
+        $("login-error").textContent = err.message
+        $("login-error").style.display = "block"
+      }
+    })
+
+    $("btn-logout").addEventListener("click", async () => {
+      await api("/api/logout", { method: "POST" }).catch(() => {})
+      if (state.ws) state.ws.close()
+      location.reload()
+    })
+
+    // ---- Navigation ----
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"))
+        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"))
+        btn.classList.add("active")
+        $(`view-${btn.dataset.view}`).classList.add("active")
+      })
+    })
+
+    // ---- WebSocket ----
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:"
+      const ws = new WebSocket(`${proto}//${location.host}/ws`)
+      state.ws = ws
+
+      ws.addEventListener("open", () => {
+        state.connected = true
+        updateConnPill()
+      })
+
+      ws.addEventListener("message", (ev) => {
+        const frame = JSON.parse(ev.data)
+        switch (frame.type) {
+          case "snapshot":
+            state.channels = frame.channels
+            state.agents = frame.agents
+            state.sandboxes = frame.sandboxes
+            state.messagesByChannel = frame.messagesByChannel
+            state.tasks = frame.tasks
+            state.files = frame.files
+            state.secrets = frame.secrets
+            state.dbKind = frame.dbKind
+            updateConnPill()
+            renderAll()
+            break
+          case "message": {
+            const ch = frame.message.channel
+            if (!state.messagesByChannel[ch]) state.messagesByChannel[ch] = []
+            state.messagesByChannel[ch].push(frame.message)
+            if (!state.channels.includes(ch)) state.channels.push(ch)
+            renderSidebar()
+            if (ch === state.activeChannel) renderMessages()
+            break
+          }
+          case "agents":
+            state.agents = frame.agents
+            renderSidebar()
+            renderFleet()
+            renderMentionChips()
+            updateNavBadges()
+            break
+          case "sandboxes":
+            state.sandboxes = frame.sandboxes
+            renderSidebar()
+            renderFleet()
+            renderSandboxesTable()
+            updateNavBadges()
+            break
+          case "tasks":
+            state.tasks = frame.tasks
+            renderTasks()
+            break
+          case "files":
+            state.files = frame.files
+            renderFiles()
+            updateNavBadges()
+            break
+          case "secrets":
+            state.secrets = frame.secrets
+            renderSecrets()
+            break
+          case "stream":
+            handleStreamEvent(frame.event)
+            break
+          case "error":
+            toast(`Hub error: ${frame.message}`)
+            break
+        }
+      })
+
+      ws.addEventListener("close", () => {
+        state.connected = false
+        updateConnPill()
+        setTimeout(connectWs, 2000)
+      })
+    }
+
+    function sendWs(frame) {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        state.ws.send(JSON.stringify(frame))
+      }
+    }
+
+    function handleStreamEvent(ev) {
+      if (ev.kind === "start") {
+        state.streams[ev.streamId] = { channel: ev.channel, agent: ev.agent, text: "", tool: "thinking" }
+      } else if (ev.kind === "chunk") {
+        const s = state.streams[ev.streamId] || (state.streams[ev.streamId] = { channel: ev.channel, agent: ev.agent, text: "", tool: null })
+        s.text += ev.text || ""
+      } else if (ev.kind === "tool") {
+        const s = state.streams[ev.streamId] || (state.streams[ev.streamId] = { channel: ev.channel, agent: ev.agent, text: "", tool: null })
+        s.tool = ev.toolStatus === "completed" ? null : `${ev.toolName}${ev.toolDetail ? ": " + ev.toolDetail : ""}`
+      } else if (ev.kind === "end" || ev.kind === "error") {
+        delete state.streams[ev.streamId]
+      }
+      if (ev.channel === state.activeChannel) renderMessages()
+    }
+
+    function updateConnPill() {
+      $("conn-dot").className = `dot ${state.connected ? "dot-green" : "dot-red"}`
+      $("conn-text").textContent = state.connected ? "live" : "reconnecting"
+      $("db-kind-badge").textContent = state.dbKind ? `· ${state.dbKind}` : ""
+    }
+
+    function updateNavBadges() {
+      const names = new Set([...state.agents.map((a) => a.name), ...state.sandboxes.map((s) => s.name)])
+      const online = state.agents.filter((a) => a.status !== "offline").length
+      $("nav-fleet-count").textContent = `${online}/${names.size}`
+      $("nav-files-count").textContent = String(state.files.length)
+    }
+
+    // ---- Rendering ----
+    function renderAll() {
+      updateNavBadges()
+      renderSidebar()
+      renderMessages()
+      renderMentionChips()
+      renderTasks()
+      renderFleet()
+      renderFiles()
+      renderSandboxesTable()
+      renderSecrets()
     }
 
     function renderSidebar() {
-      $("boardList").innerHTML = `
-        <li class="nav-item ${state.activeChannel === "main-board" ? "active" : ""}" onclick="selectChannel('main-board')">
-          <div class="nav-row"># main-board</div>
-          <div class="sub-meta">Shared crew channel</div>
-        </li>
-      `;
+      const boardChans = state.channels.filter((c) => !c.startsWith("dm:"))
+      if (!boardChans.includes("main-board")) boardChans.unshift("main-board")
+      $("channel-list").innerHTML = boardChans
+        .map((c) => `<button class="chan-btn ${state.activeChannel === c ? "active" : ""}" data-ch="${esc(c)}"><span class="chan-left"><span class="mono" style="color:var(--text-3)">#</span><span class="chan-name">${esc(c)}</span></span></button>`)
+        .join("")
 
-      $("agentList").innerHTML = state.agents.length === 0
-        ? `<li class="sub-meta" style="padding:10px 8px;">No sandboxes connected yet</li>`
-        : state.agents.map((a) => {
-            const ch = `dm:${a.name}`;
-            const sub = a.activeTool ? `⚙ ${a.activeTool}` : (a.branch ? `⎇ ${a.branch}` : a.host || a.status);
-            return `
-              <li class="nav-item ${state.activeChannel === ch ? "active" : ""}" onclick="selectChannel('${esc(ch)}')">
-                <div class="nav-row">
-                  <span class="dot ${esc(a.status)}"></span>
-                  <span>@${esc(a.name)}</span>
-                  <span class="role-badge ${esc(a.role)}">${esc(a.role)}</span>
-                </div>
-                <div class="sub-meta">${esc(sub)}</div>
-              </li>
-            `;
-          }).join("");
-    }
+      const dmNames = Array.from(new Set([...state.agents.map((a) => a.name), ...state.sandboxes.map((s) => s.name)]))
+      dmNames.sort((a, b) => (a === "boss" ? -1 : b === "boss" ? 1 : a.localeCompare(b)))
+      $("dm-list").innerHTML = dmNames
+        .map((name) => {
+          const ch = `dm:${name}`
+          const ag = state.agents.find((a) => a.name === name)
+          const st = ag ? ag.status : "offline"
+          const rtt = ag && ag.pingMs !== null && st !== "offline" ? `${ag.pingMs}ms` : ""
+          return `<button class="chan-btn ${state.activeChannel === ch ? "active" : ""}" data-ch="${esc(ch)}">
+            <span class="chan-left"><span class="dot ${statusDotClass(st)}"></span><span class="chan-name mono">@${esc(name)}</span></span>
+            <span class="rtt-mini">${esc(rtt)}</span>
+          </button>`
+        })
+        .join("")
 
-    function renderTopbar() {
-      if (state.activeChannel === "main-board") {
-        $("channelTitle").textContent = "#main-board";
-        $("channelSub").textContent = "Tag @boss or any worker to dispatch parallel work";
-        $("channelActions").innerHTML = "";
+      document.querySelectorAll(".chan-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeChannel = btn.dataset.ch
+          renderSidebar()
+          renderMessages()
+        })
+      })
+
+      // Channel Header
+      const isDm = state.activeChannel.startsWith("dm:")
+      const target = isDm ? state.activeChannel.slice(3) : null
+      $("active-channel-title").textContent = isDm ? `@${target}` : `#${state.activeChannel}`
+      if (isDm) {
+        const ag = state.agents.find((a) => a.name === target)
+        $("active-channel-sub").textContent = ag ? `${ag.status}${ag.branch ? " · " + ag.branch : ""}` : "offline"
+        $("channel-controls").innerHTML = `
+          <button class="btn btn-sm" onclick="wakeOne('${esc(target)}')">Wake</button>
+          <button class="btn btn-sm" onclick="controlAgent('${esc(target)}','cancel')">Cancel</button>
+          <button class="btn btn-sm" onclick="controlAgent('${esc(target)}','reset')">Reset</button>
+        `
       } else {
-        const name = state.activeChannel.slice(3);
-        const agent = state.agents.find((a) => a.name === name);
-        $("channelTitle").textContent = `@${name}`;
-        $("channelSub").textContent = agent ? `${agent.status} · ${agent.cwd || ""}` : "";
-        $("channelActions").innerHTML = `
-          <button onclick="sendControl('${esc(name)}', 'cancel')" class="danger">Cancel Turn</button>
-          <button onclick="sendControl('${esc(name)}', 'reset')">Reset Session</button>
-        `;
+        const online = state.agents.filter((a) => a.status !== "offline").length
+        $("active-channel-sub").textContent = `${online} online`
+        $("channel-controls").innerHTML = ""
       }
     }
 
-    function renderQuickMentions() {
-      const chips = state.agents
-        .filter((a) => a.status !== "offline")
-        .map((a) => `<span class="mention-chip" onclick="insertMention('@${esc(a.name)} ')">@${esc(a.name)}</span>`)
-        .join("");
-      $("quickMentions").innerHTML = state.activeChannel === "main-board" ? chips : "";
-    }
-
-    function insertMention(txt) {
-      const el = $("input");
-      el.value = el.value ? `${el.value} ${txt}` : txt;
-      el.focus();
+    function formatBody(text) {
+      return esc(text).replace(/@([a-zA-Z0-9_-]+)/g, '<span class="mention">@$1</span>')
     }
 
     function renderMessages() {
-      const list = state.messagesByChannel[state.activeChannel] || [];
-      let html = list.map((m) => `
-        <div class="msg ${esc(m.senderType)}">
-          <div class="msg-head">
-            <span class="sender ${esc(m.senderType)}">${m.senderType === "human" ? "You (Captain)" : "@" + esc(m.sender)}</span>
-            <span class="ts">${new Date(m.createdAt).toLocaleTimeString()}</span>
-          </div>
-          <div class="msg-body">${formatBody(m.content)}</div>
-        </div>
-      `).join("");
+      const box = $("messages")
+      const msgs = state.messagesByChannel[state.activeChannel] || []
+      const activeStreams = Object.values(state.streams).filter((s) => s.channel === state.activeChannel)
 
-      for (const s of state.streams.values()) {
-        if (s.channel !== state.activeChannel) continue;
-        const tools = s.tools.map((t) =>
-          `<span class="tool-pill ${t.status === "running" ? "running" : ""}">${esc(t.name)}${t.detail ? ": " + esc(t.detail) : ""}</span>`
-        ).join("");
-        html += `
-          <div class="msg worker" style="opacity:0.92;">
-            <div class="msg-head">
-              <span class="sender worker">@${esc(s.agent)}</span>
-              <span class="ts">streaming…</span>
-            </div>
-            <div class="msg-body">${s.text ? formatBody(s.text) : '<span style="color:var(--muted)">Working…</span>'}</div>
-            ${tools ? `<div class="tool-pills">${tools}</div>` : ""}
-          </div>
-        `;
+      if (msgs.length === 0 && activeStreams.length === 0) {
+        box.innerHTML = `<div style="color:var(--text-3);margin:auto;text-align:center;max-width:380px;">
+          <div style="font-weight:600;color:var(--text-2);margin-bottom:4px;">No messages yet in ${esc(state.activeChannel)}</div>
+          <div style="font-size:12px;">Post a prompt below. In #main-board, messages without an @mention route to @boss automatically.</div>
+        </div>`
+        return
       }
 
-      const box = $("messages");
-      box.innerHTML = html || `<div class="sub-meta" style="padding:20px;">No messages yet. Start by messaging @boss in #main-board!</div>`;
-      box.scrollTop = box.scrollHeight;
+      let html = msgs
+        .map((m) => `<div class="msg ${esc(m.senderType)}">
+          <div class="msg-meta">
+            <span class="msg-sender ${esc(m.senderType)}">${m.senderType === "human" ? "captain" : m.senderType === "system" ? "system" : "@" + esc(m.sender)}</span>
+            <span class="msg-time">${fmtTime(m.createdAt)}</span>
+          </div>
+          <div class="msg-body">${formatBody(m.content)}</div>
+        </div>`)
+        .join("")
+
+      for (const s of activeStreams) {
+        html += `<div class="msg stream">
+          <div class="msg-meta"><span class="msg-sender worker">@${esc(s.agent)}</span><span class="msg-time">streaming...</span></div>
+          <div class="msg-body">${formatBody(s.text || "...")}</div>
+          ${s.tool ? `<div class="tool-pill">${esc(s.tool)}</div>` : ""}
+        </div>`
+      }
+
+      box.innerHTML = html
+      box.scrollTop = box.scrollHeight
+    }
+
+    function renderMentionChips() {
+      const names = Array.from(new Set(["boss", ...state.agents.map((a) => a.name), ...state.sandboxes.map((s) => s.name)]))
+      const chips = [...names.map((n) => `@${n}`), "@all"]
+      $("mention-chips").innerHTML = chips
+        .map((c) => `<button class="chip" data-insert="${esc(c)}">${esc(c)}</button>`)
+        .join("")
+      $("mention-chips").querySelectorAll(".chip").forEach((b) => {
+        b.addEventListener("click", () => {
+          const ta = $("composer-input")
+          ta.value = `${ta.value}${ta.value && !ta.value.endsWith(" ") ? " " : ""}${b.dataset.insert} `
+          ta.focus()
+        })
+      })
     }
 
     function renderTasks() {
-      $("taskCount").textContent = String(state.tasks.length);
-      $("tasksList").innerHTML = state.tasks.length === 0
-        ? `<div class="sub-meta">Tasks emitted by @boss and workers appear here automatically.</div>`
-        : state.tasks.map((t) => `
-            <div class="task-card">
-              <div class="task-top">
-                <strong>${esc(t.title)}</strong>
-                <span class="task-status ${esc(t.status)}">${esc(t.status)}</span>
-              </div>
-              <div class="sub-meta" style="padding:0;">@${esc(t.assignee || "unassigned")} ${t.branch ? "· ⎇ " + esc(t.branch) : ""}</div>
-              ${t.notes ? `<div style="color:var(--muted);">${esc(t.notes)}</div>` : ""}
-              ${t.prUrl ? `<a href="${esc(t.prUrl)}" target="_blank" style="color:var(--accent);text-decoration:none;">View PR ↗</a>` : ""}
-            </div>
-          `).join("");
-    }
-
-    function renderAll() {
-      renderSidebar();
-      renderTopbar();
-      renderQuickMentions();
-      renderMessages();
-      renderTasks();
-    }
-
-    function sendMessage() {
-      const el = $("input");
-      const content = el.value.trim();
-      if (!content || !state.ws || state.ws.readyState !== 1) return;
-      state.ws.send(JSON.stringify({ type: "human_message", channel: state.activeChannel, content }));
-      el.value = "";
-    }
-
-    $("sendBtn").onclick = sendMessage;
-    $("input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
+      const list = $("tasks-list")
+      if (state.tasks.length === 0) {
+        list.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:12px;text-align:center;">No tasks tracked yet. @boss updates this board automatically via [TASK ...] markers.</div>`
+        return
       }
-    });
-    $("authSubmit").onclick = () => {
-      const t = $("tokenInput").value.trim();
-      if (!t) return;
-      state.token = t;
-      localStorage.setItem("opencrew_token", t);
-      $("authErr").textContent = "";
-      connect();
-    };
+      list.innerHTML = state.tasks
+        .map((t) => `<div class="task-card">
+          <div class="task-top">
+            <div class="task-title">${esc(t.title)}</div>
+            <span class="badge badge-${esc(t.status)}">${esc(t.status)}</span>
+          </div>
+          <div class="task-meta">
+            <span>${esc(t.id)}</span>
+            ${t.assignee ? `<span>@${esc(t.assignee)}</span>` : ""}
+            ${t.branch ? `<span>${esc(t.branch)}</span>` : ""}
+            ${t.prUrl ? `<a href="${esc(t.prUrl)}" target="_blank" rel="noopener">PR ↗</a>` : ""}
+          </div>
+          ${t.notes ? `<div style="font-size:11.5px;color:var(--text-2);">${esc(t.notes)}</div>` : ""}
+        </div>`)
+        .join("")
+    }
 
-    window.selectChannel = selectChannel;
-    window.sendControl = sendControl;
-    window.insertMention = insertMention;
-    connect();
+    function renderFleet() {
+      const names = Array.from(new Set([...state.sandboxes.map((s) => s.name), ...state.agents.map((a) => a.name)]))
+      names.sort((a, b) => (a === "boss" ? -1 : b === "boss" ? 1 : a.localeCompare(b)))
+
+      if (names.length === 0) {
+        $("fleet-grid").innerHTML = `<div class="panel" style="grid-column:1/-1;text-align:center;padding:32px;color:var(--text-2);">
+          No sandboxes registered yet. Open <strong>Sandboxes &amp; Secrets</strong> to add your 4 Instabox sandboxes.
+        </div>`
+        return
+      }
+
+      $("fleet-grid").innerHTML = names
+        .map((name) => {
+          const ag = state.agents.find((a) => a.name === name)
+          const sb = state.sandboxes.find((s) => s.name === name)
+          const role = ag?.role || sb?.role || "worker"
+          const status = ag?.status || "offline"
+          const rtt = ag && ag.pingMs !== null && status !== "offline" ? `${ag.pingMs} ms` : "—"
+          const auth = ag?.authStatus || "unknown"
+          const authBadge =
+            auth === "ready"
+              ? `<span class="badge badge-done">auth: ready</span>`
+              : auth === "needs_login"
+                ? `<span class="badge badge-blocked">needs opencode login</span>`
+                : `<span class="badge badge-queued">auth: unknown</span>`
+          return `<div class="fleet-card">
+            <div class="fleet-card-head">
+              <div class="fleet-name">
+                <span class="dot ${statusDotClass(status)}"></span>
+                <span>@${esc(name)}</span>
+                <span class="badge ${role === "boss" ? "badge-in_progress" : "badge-queued"}">${esc(role.toUpperCase())}</span>
+              </div>
+              ${authBadge}
+            </div>
+            <div class="kv-grid">
+              <div class="kv"><span class="kv-k">Status</span><span class="kv-v">${esc(status)}</span></div>
+              <div class="kv"><span class="kv-k">Latency (RTT)</span><span class="kv-v">${esc(rtt)}</span></div>
+              <div class="kv"><span class="kv-k">Git Branch</span><span class="kv-v">${esc(ag?.branch || "—")}</span></div>
+              <div class="kv"><span class="kv-k">Host</span><span class="kv-v">${esc(sb?.sshHost || ag?.host || "—")}</span></div>
+            </div>
+            ${ag?.activeTool ? `<div class="tool-pill">${esc(ag.activeTool)}</div>` : ""}
+            <div class="fleet-actions">
+              ${sb ? `<button class="btn btn-sm btn-accent" onclick="wakeOne('${esc(name)}')">Wake</button>` : ""}
+              ${sb ? `<button class="btn btn-sm" onclick="probeOne('${esc(name)}')">Probe</button>` : ""}
+              ${sb ? `<button class="btn btn-sm" onclick="openGitModal('${esc(name)}')">Git</button>` : ""}
+              <button class="btn btn-sm" onclick="openDm('${esc(name)}')">DM</button>
+              ${status !== "offline" ? `<button class="btn btn-sm" onclick="controlAgent('${esc(name)}','cancel')">Cancel</button>` : ""}
+              ${sb ? `<button class="btn btn-sm btn-danger" onclick="stopOne('${esc(name)}')">Stop</button>` : ""}
+            </div>
+          </div>`
+        })
+        .join("")
+    }
+
+    function renderFiles() {
+      $("vault-summary").textContent = `${state.files.length} files`
+      if (state.files.length === 0) {
+        $("files-tbody").innerHTML = `<tr><td colspan="5" style="color:var(--text-3);text-align:center;padding:22px;">Vault is empty. Drop a file above to share with all sandboxes.</td></tr>`
+        return
+      }
+      $("files-tbody").innerHTML = state.files
+        .map((f) => `<tr>
+          <td><strong>${esc(f.filename)}</strong><div style="font-size:11px;color:var(--text-3);">${esc(f.mimeType)}</div></td>
+          <td class="mono">${esc(f.id)}</td>
+          <td class="mono">${fmtBytes(f.sizeBytes)}</td>
+          <td class="mono">${esc(f.uploadedBy)}</td>
+          <td>
+            <div class="actions-row">
+              <a class="btn btn-sm" href="/api/files/${esc(f.id)}/download" download="${esc(f.filename)}">Download</a>
+              <button class="btn btn-sm" onclick="copyFileCurl('${esc(f.id)}','${esc(f.filename)}')">Copy curl</button>
+              <button class="btn btn-sm" onclick="insertFileRef('${esc(f.id)}','${esc(f.filename)}')">Chat</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteFile('${esc(f.id)}')">Del</button>
+            </div>
+          </td>
+        </tr>`)
+        .join("")
+    }
+
+    function renderSandboxesTable() {
+      if (state.sandboxes.length === 0) {
+        $("sandboxes-tbody").innerHTML = `<tr><td colspan="5" style="color:var(--text-3);text-align:center;padding:18px;">No sandboxes saved yet.</td></tr>`
+        return
+      }
+      $("sandboxes-tbody").innerHTML = state.sandboxes
+        .map((s) => `<tr>
+          <td class="mono"><strong>@${esc(s.name)}</strong></td>
+          <td><span class="badge ${s.role === "boss" ? "badge-in_progress" : "badge-queued"}">${esc(s.role)}</span></td>
+          <td class="mono">${esc(s.sshUser)}@${esc(s.sshHost)}:${s.sshPort}</td>
+          <td class="mono">${esc(s.authMode)}${s.hasSecret ? " (key saved)" : ""}</td>
+          <td>
+            <div class="actions-row">
+              <button class="btn btn-sm" onclick="editSandbox('${esc(s.name)}')">Edit</button>
+              <button class="btn btn-sm btn-accent" onclick="wakeOne('${esc(s.name)}')">Wake</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteSandbox('${esc(s.name)}')">Del</button>
+            </div>
+          </td>
+        </tr>`)
+        .join("")
+    }
+
+    function renderSecrets() {
+      if (state.secrets.length === 0) {
+        $("secrets-tbody").innerHTML = `<tr><td colspan="3" style="color:var(--text-3);text-align:center;padding:16px;">No secrets saved. Add GITHUB_PAT to enable private repo cloning.</td></tr>`
+        return
+      }
+      $("secrets-tbody").innerHTML = state.secrets
+        .map((s) => `<tr>
+          <td class="mono"><strong>${esc(s.key)}</strong></td>
+          <td class="mono" style="color:var(--text-2);">${esc(s.preview)}</td>
+          <td style="text-align:right;"><button class="btn btn-sm btn-danger" onclick="deleteSecret('${esc(s.key)}')">Delete</button></td>
+        </tr>`)
+        .join("")
+    }
+
+    // ---- Actions ----
+    function sendChat() {
+      const ta = $("composer-input")
+      const content = ta.value.trim()
+      if (!content) return
+      sendWs({ type: "human_message", channel: state.activeChannel, content })
+      ta.value = ""
+    }
+
+    $("btn-send").addEventListener("click", sendChat)
+    $("composer-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault()
+        sendChat()
+      }
+    })
+
+    window.controlAgent = (agent, action) => {
+      sendWs({ type: "agent_control", agent, action, channel: state.activeChannel })
+      toast(`Sent ${action} to @${agent}`)
+    }
+
+    window.openDm = (name) => {
+      state.activeChannel = `dm:${name}`
+      document.querySelector('.nav-tab[data-view="command"]').click()
+      renderSidebar()
+      renderMessages()
+    }
+
+    window.wakeOne = async (name) => {
+      toast(`Waking @${name} via SSH...`)
+      try {
+        const res = await api(`/api/sandboxes/${encodeURIComponent(name)}/wake`, { method: "POST" })
+        toast(res.ok ? `@${name} wake sent (auth: ${res.authStatus || "unknown"})` : `Wake failed: ${res.error}`)
+      } catch (err) {
+        toast(`Wake failed: ${err.message}`)
+      }
+    }
+
+    window.stopOne = async (name) => {
+      try {
+        await api(`/api/sandboxes/${encodeURIComponent(name)}/stop`, { method: "POST" })
+        toast(`Stopped @${name}`)
+      } catch (err) {
+        toast(`Stop failed: ${err.message}`)
+      }
+    }
+
+    window.probeOne = async (name) => {
+      toast(`Probing @${name}...`)
+      try {
+        const res = await api(`/api/sandboxes/${encodeURIComponent(name)}/probe`, { method: "POST" })
+        toast(res.ok ? `@${name}: auth=${res.authStatus}, branch=${res.branch || "none"}, dirty=${res.dirtyCount}` : `Probe failed`)
+      } catch (err) {
+        toast(`Probe failed: ${err.message}`)
+      }
+    }
+
+    $("btn-wake-all").addEventListener("click", async () => {
+      toast("Waking all configured sandboxes...")
+      try {
+        const res = await api("/api/sandboxes/wake-all", { method: "POST" })
+        const okCount = (res.results || []).filter((r) => r.ok).length
+        toast(`Wake complete: ${okCount}/${(res.results || []).length} succeeded`)
+      } catch (err) {
+        toast(`Wake all failed: ${err.message}`)
+      }
+    })
+
+    $("btn-probe-all").addEventListener("click", async () => {
+      for (const sb of state.sandboxes) {
+        await probeOne(sb.name)
+      }
+    })
+
+    async function triggerStopAll() {
+      sendWs({ type: "stop_all" })
+      await api("/api/sandboxes/stop-all", { method: "POST" }).catch(() => {})
+      toast("STOP ALL executed across fleet.")
+    }
+    $("btn-stop-all").addEventListener("click", triggerStopAll)
+    $("btn-fleet-stop-all").addEventListener("click", triggerStopAll)
+
+    // ---- File Uploads ----
+    async function uploadFile(file, insertInChat = false) {
+      if (!file) return
+      const fd = new FormData()
+      fd.append("file", file)
+      fd.append("uploadedBy", "captain")
+      toast(`Uploading ${file.name}...`)
+      try {
+        const res = await api("/api/files", { method: "POST", body: fd })
+        toast(`Uploaded ${res.file.filename} (${res.file.id})`)
+        if (insertInChat) {
+          const ta = $("composer-input")
+          ta.value = `${ta.value}${ta.value ? "\n" : ""}[Shared File ${res.file.id}: ${res.file.filename}] `
+          ta.focus()
+        }
+      } catch (err) {
+        toast(`Upload failed: ${err.message}`)
+      }
+    }
+
+    $("btn-chat-attach").addEventListener("click", () => $("chat-file-input").click())
+    $("chat-file-input").addEventListener("change", (e) => {
+      uploadFile(e.target.files[0], true)
+      e.target.value = ""
+    })
+
+    const dz = $("file-dropzone")
+    dz.addEventListener("click", () => $("vault-file-input").click())
+    $("vault-file-input").addEventListener("change", (e) => {
+      uploadFile(e.target.files[0], false)
+      e.target.value = ""
+    })
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover") })
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"))
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault()
+      dz.classList.remove("dragover")
+      if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0], false)
+    })
+
+    window.copyFileCurl = (id, name) => {
+      const cmd = `curl -fsSL -H "Authorization: Bearer $OPENCREW_TOKEN" "$OPENCREW_HUB/api/files/${id}/download" -o "${name}"`
+      navigator.clipboard.writeText(cmd)
+      toast("Copied agent curl command")
+    }
+    window.insertFileRef = (id, name) => {
+      document.querySelector('.nav-tab[data-view="command"]').click()
+      const ta = $("composer-input")
+      ta.value = `${ta.value}${ta.value ? " " : ""}[Shared File ${id}: ${name}] `
+      ta.focus()
+    }
+    window.deleteFile = async (id) => {
+      await api(`/api/files/${encodeURIComponent(id)}`, { method: "DELETE" })
+      toast("File deleted")
+    }
+
+    // ---- Sandboxes Form ----
+    $("sb-auth-mode").addEventListener("change", () => {
+      const m = $("sb-auth-mode").value
+      $("sb-secret-wrap").style.display = m === "none" ? "none" : "flex"
+      $("sb-secret-label").textContent = m === "key" ? "SSH Private Key (PEM)" : "SSH Password"
+    })
+
+    $("sandbox-form").addEventListener("submit", async (e) => {
+      e.preventDefault()
+      try {
+        await api("/api/sandboxes", {
+          method: "POST",
+          body: JSON.stringify({
+            name: $("sb-name").value,
+            role: $("sb-role").value,
+            sshHost: $("sb-host").value,
+            sshPort: Number($("sb-port").value || 22),
+            sshUser: $("sb-user").value,
+            authMode: $("sb-auth-mode").value,
+            secret: $("sb-secret").value,
+            workdir: $("sb-workdir").value,
+            autoWake: $("sb-autowake").checked,
+          }),
+        })
+        $("sb-secret").value = ""
+        toast("Sandbox saved & encrypted")
+      } catch (err) {
+        toast(`Error: ${err.message}`)
+      }
+    })
+
+    $("sb-reset-btn").addEventListener("click", () => {
+      $("sandbox-form").reset()
+      $("sb-port").value = "22"
+      $("sb-workdir").value = "/data/home/workspace/project"
+      $("sb-secret-wrap").style.display = "none"
+    })
+
+    window.editSandbox = (name) => {
+      const s = state.sandboxes.find((x) => x.name === name)
+      if (!s) return
+      $("sb-name").value = s.name
+      $("sb-role").value = s.role
+      $("sb-host").value = s.sshHost
+      $("sb-port").value = String(s.sshPort)
+      $("sb-user").value = s.sshUser
+      $("sb-auth-mode").value = s.authMode
+      $("sb-workdir").value = s.workdir
+      $("sb-autowake").checked = s.autoWake
+      $("sb-secret").value = ""
+      $("sb-secret-wrap").style.display = s.authMode === "none" ? "none" : "flex"
+      document.querySelector('.nav-tab[data-view="settings"]').click()
+    }
+
+    window.deleteSandbox = async (name) => {
+      await api(`/api/sandboxes/${encodeURIComponent(name)}`, { method: "DELETE" })
+      toast(`Deleted sandbox @${name}`)
+    }
+
+    // ---- Secrets Form ----
+    $("secret-form").addEventListener("submit", async (e) => {
+      e.preventDefault()
+      try {
+        await api("/api/secrets", {
+          method: "POST",
+          body: JSON.stringify({ key: $("sec-key").value, value: $("sec-val").value }),
+        })
+        $("sec-key").value = ""
+        $("sec-val").value = ""
+        toast("Secret encrypted with AES-256-GCM")
+      } catch (err) {
+        toast(`Error: ${err.message}`)
+      }
+    })
+
+    window.deleteSecret = async (key) => {
+      await api(`/api/secrets/${encodeURIComponent(key)}`, { method: "DELETE" })
+      toast(`Deleted ${key}`)
+    }
+
+    $("btn-load-cmd").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/agent-command")
+        $("manual-cmd-box").textContent = `# Boss:\n${res.bossCmd}\n\n# Worker:\n${res.workerCmd}`
+      } catch (err) {
+        toast(err.message)
+      }
+    })
+
+    // ---- Modals ----
+    window.openGitModal = (name) => {
+      state.gitTarget = name
+      $("git-modal-name").textContent = `@${name}`
+      $("git-modal").classList.add("open")
+    }
+    $("git-modal-cancel").addEventListener("click", () => $("git-modal").classList.remove("open"))
+    $("git-form").addEventListener("submit", async (e) => {
+      e.preventDefault()
+      const name = state.gitTarget
+      $("git-modal").classList.remove("open")
+      toast(`Running Git setup on @${name}...`)
+      try {
+        const res = await api(`/api/sandboxes/${encodeURIComponent(name)}/git`, {
+          method: "POST",
+          body: JSON.stringify({ repoUrl: $("git-repo-url").value, branch: $("git-branch").value }),
+        })
+        toast(res.ok ? `@${name} now on branch ${res.branch}` : `Git error: ${res.output}`)
+      } catch (err) {
+        toast(`Git setup failed: ${err.message}`)
+      }
+    })
+
+    $("btn-new-task").addEventListener("click", () => $("task-modal").classList.add("open"))
+    $("task-modal-cancel").addEventListener("click", () => $("task-modal").classList.remove("open"))
+    $("task-form").addEventListener("submit", (e) => {
+      e.preventDefault()
+      sendWs({
+        type: "task_upsert",
+        task: {
+          id: $("t-id").value.trim(),
+          title: $("t-title").value.trim(),
+          assignee: $("t-assignee").value.trim().replace(/^@/, ""),
+          branch: $("t-branch").value.trim(),
+          status: $("t-status").value,
+          prUrl: "",
+          notes: "",
+        },
+      })
+      $("task-form").reset()
+      $("task-modal").classList.remove("open")
+      toast("Task saved")
+    })
+
+    initAuth()
   </script>
 </body>
 </html>

@@ -1,133 +1,623 @@
-import type { ServerWebSocket } from "bun"
+import { randomBytes, randomUUID } from "crypto"
 import { readFileSync } from "fs"
 import { join } from "path"
-import { CrewDB } from "./db"
+import {
+  decryptSecret,
+  encryptSecret,
+  parseCookie,
+  safeEqual,
+  signSessionToken,
+  verifySessionToken,
+} from "./crypto"
 import {
   extractMentions,
   type AgentInfo,
+  type AgentRole,
   type AgentToHubFrame,
   type ChatMessage,
   type CrewTask,
   type HubToAgentFrame,
   type HubToUiFrame,
+  type SandboxConfig,
+  type SshAuthMode,
   type TaskStatus,
   type UiToHubFrame,
 } from "./protocol"
+import {
+  probeSandboxViaSsh,
+  setupGitOnSandboxViaSsh,
+  stopSandboxViaSsh,
+  wakeSandboxViaSsh,
+} from "./ssh-wake"
+import { PostgresStore, SqliteStore, type CrewStore } from "./store"
 
-export interface HubOptions {
+export interface CrewHubOptions {
   port: number
-  host: string
+  host?: string
   token: string
-  dbPath: string
-  maxHops: number
+  password?: string
+  masterKey?: string
+  dbPath?: string
+  databaseUrl?: string
+  publicUrl?: string
+  maxHops?: number
 }
 
-interface SocketData {
-  kind: "unauthenticated" | "ui" | "agent"
+interface WsMeta {
+  kind: "unauth" | "agent" | "ui"
   agentName?: string
+  cookieAuthed?: boolean
 }
 
-const VALID_STATUSES = new Set<TaskStatus>(["queued", "in_progress", "pr_ready", "done", "blocked"])
+const SESSION_COOKIE = "opencrew_session"
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
 
-export function parseTaskMarkers(text: string): Array<Omit<CrewTask, "updatedAt">> {
-  const results: Array<Omit<CrewTask, "updatedAt">> = []
-  const markerRegex = /\[TASK\s+([^\]]+)\]/g
-  for (const match of text.matchAll(markerRegex)) {
-    const body = match[1]
-    const fields: Record<string, string> = {}
-    const kvRegex = /([a-zA-Z_]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g
-    for (const kv of body.matchAll(kvRegex)) {
-      fields[kv[1].toLowerCase()] = kv[2] ?? kv[3] ?? kv[4] ?? ""
-    }
-    if (!fields.id) continue
-    const rawStatus = (fields.status || "in_progress") as TaskStatus
-    results.push({
-      id: fields.id,
-      title: fields.title || fields.id,
-      assignee: (fields.assignee || "").replace(/^@/, "").toLowerCase(),
-      branch: fields.branch || "",
-      status: VALID_STATUSES.has(rawStatus) ? rawStatus : "in_progress",
-      prUrl: fields.pr || fields.prurl || "",
-      notes: fields.notes || "",
-    })
-  }
-  return results
+function maskPreview(val: string): string {
+  if (!val) return "(empty)"
+  if (val.length <= 8) return "••••••••"
+  return `${val.slice(0, 4)}••••${val.slice(-4)}`
 }
 
 export class CrewHub {
-  readonly db: CrewDB
-  readonly options: HubOptions
-  private server: ReturnType<typeof Bun.serve<SocketData>> | null = null
-  private uiSockets = new Set<ServerWebSocket<SocketData>>()
-  private agentSockets = new Map<string, ServerWebSocket<SocketData>>()
-  private webHtml: string
+  private opts: Required<Pick<CrewHubOptions, "port" | "host" | "token" | "password" | "masterKey" | "maxHops">> & {
+    dbPath: string
+    databaseUrl: string
+    publicUrl: string
+  }
+  private store: CrewStore
+  private server: ReturnType<typeof Bun.serve> | null = null
+  private agentSockets = new Map<string, any>()
+  private uiSockets = new Set<any>()
+  private wakingInFlight = new Set<string>()
+  private pingTimer: ReturnType<typeof setInterval> | null = null
+  private startedAt = Date.now()
+  private stopped = false
+  private webHtmlPath: string
 
-  constructor(options: HubOptions) {
-    this.options = options
-    this.db = new CrewDB(options.dbPath)
-    this.db.markAllAgentsOffline()
-    const htmlPath = join(import.meta.dir, "..", "web", "index.html")
-    this.webHtml = readFileSync(htmlPath, "utf8")
+  constructor(opts: CrewHubOptions) {
+    this.opts = {
+      port: opts.port,
+      host: opts.host ?? "0.0.0.0",
+      token: opts.token,
+      password: opts.password || opts.token,
+      masterKey: opts.masterKey || opts.token,
+      dbPath: opts.dbPath ?? "./data/crew.db",
+      databaseUrl: opts.databaseUrl ?? "",
+      publicUrl: (opts.publicUrl ?? "").replace(/\/+$/, ""),
+      maxHops: opts.maxHops ?? 6,
+    }
+    this.store = this.opts.databaseUrl
+      ? new PostgresStore(this.opts.databaseUrl)
+      : new SqliteStore(this.opts.dbPath)
+    this.webHtmlPath = join(import.meta.dir, "..", "web", "index.html")
   }
 
-  start(): { port: number; url: string } {
+  get dbKind(): "sqlite" | "postgres" {
+    return this.store.kind
+  }
+
+  async start(): Promise<{ port: number; url: string; dbKind: "sqlite" | "postgres" }> {
+    this.stopped = false
+    await this.store.init()
+    await this.store.markAllAgentsOffline()
+
     const self = this
-    this.server = Bun.serve<SocketData>({
-      port: this.options.port,
-      hostname: this.options.host,
-      fetch(req, server) {
+    this.server = Bun.serve<WsMeta>({
+      port: this.opts.port,
+      hostname: this.opts.host,
+      async fetch(req, server) {
         const url = new URL(req.url)
+
+        // WebSocket upgrade
         if (url.pathname === "/ws") {
-          const upgraded = server.upgrade(req, { data: { kind: "unauthenticated" } })
+          const cookieVal = parseCookie(req.headers.get("cookie"), SESSION_COOKIE)
+          const cookieAuthed = verifySessionToken(cookieVal, self.opts.password, self.opts.masterKey)
+          const upgraded = server.upgrade(req, {
+            data: { kind: "unauth", cookieAuthed },
+          })
           if (upgraded) return undefined
           return new Response("WebSocket upgrade failed", { status: 400 })
         }
+
+        // Public health check (Render health probe & agent keepalive)
         if (url.pathname === "/api/health") {
+          const agents = await self.store.listAgents()
+          const sandboxes = await self.store.listSandboxes()
           return Response.json({
             ok: true,
-            agents: self.db.listAgents().length,
-            online: self.agentSockets.size,
+            db: self.store.kind,
+            agents: agents.length,
+            online: agents.filter((a) => a.status !== "offline").length,
+            sandboxes: sandboxes.length,
+            uptimeSec: Math.floor((Date.now() - self.startedAt) / 1000),
           })
         }
+
+        // Auth endpoints
+        if (url.pathname === "/api/login" && req.method === "POST") {
+          return self.handleLogin(req)
+        }
+        if (url.pathname === "/api/logout" && req.method === "POST") {
+          return new Response(JSON.stringify({ ok: true }), {
+            headers: {
+              "content-type": "application/json",
+              "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+            },
+          })
+        }
+        if (url.pathname === "/api/me" && req.method === "GET") {
+          const authed = self.isHttpAuthorized(req)
+          return Response.json({
+            authenticated: authed,
+            dbKind: self.store.kind,
+            publicUrl: self.resolvePublicUrl(req),
+            agentTokenPreview: authed ? maskPreview(self.opts.token) : "",
+          })
+        }
+
+        // Protected API routes
+        if (url.pathname.startsWith("/api/")) {
+          if (!self.isHttpAuthorized(req)) {
+            return Response.json({ error: "Unauthorized" }, { status: 401 })
+          }
+          return self.handleApi(req, url)
+        }
+
+        // Web UI (always served; login overlay handles auth cleanly)
         if (url.pathname === "/" || url.pathname === "/index.html") {
-          return new Response(self.webHtml, {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
+          const html = readFileSync(self.webHtmlPath, "utf8")
+          return new Response(html, {
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
           })
         }
+
         return new Response("Not Found", { status: 404 })
       },
       websocket: {
-        open(_ws) {
-          // Wait for ui_auth or agent_register
+        idleTimeout: 120,
+        open(ws) {
+          if (ws.data.cookieAuthed) {
+            ws.data.kind = "ui"
+            self.uiSockets.add(ws)
+            void self.sendSnapshot(ws)
+          }
         },
         message(ws, raw) {
           const text = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8")
-          self.handleSocketMessage(ws, text)
+          void self.handleWsMessage(ws, text)
         },
         close(ws) {
-          self.handleSocketClose(ws)
+          void self.handleWsClose(ws)
         },
       },
     })
 
-    const boundPort = this.server.port ?? this.options.port
-    return {
-      port: boundPort,
-      url: `http://${this.options.host === "0.0.0.0" ? "127.0.0.1" : this.options.host}:${boundPort}`,
+    // Periodic RTT ping to all connected agents every 20s
+    this.pingTimer = setInterval(() => {
+      const ts = Date.now()
+      for (const ws of this.agentSockets.values()) {
+        this.sendFrame(ws, { type: "control", action: "ping", ts })
+      }
+    }, 20_000)
+
+    const actualPort = this.server.port ?? this.opts.port
+    const url = this.opts.publicUrl || `http://${this.opts.host === "0.0.0.0" ? "127.0.0.1" : this.opts.host}:${actualPort}`
+    return { port: actualPort, url, dbKind: this.store.kind }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer)
+      this.pingTimer = null
+    }
+    this.server?.stop(true)
+    this.server = null
+    this.agentSockets.clear()
+    this.uiSockets.clear()
+    await this.store.close()
+  }
+
+  private resolvePublicUrl(req?: Request): string {
+    if (this.opts.publicUrl) return this.opts.publicUrl
+    if (req) {
+      const proto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.replace(":", "")
+      const host = req.headers.get("x-forwarded-host") || req.headers.get("host")
+      if (host) return `${proto}://${host}`
+    }
+    const port = this.server?.port ?? this.opts.port
+    return `http://127.0.0.1:${port}`
+  }
+
+  private isHttpAuthorized(req: Request): boolean {
+    const auth = req.headers.get("authorization") || ""
+    if (auth.startsWith("Bearer ")) {
+      const tok = auth.slice(7).trim()
+      if (safeEqual(tok, this.opts.token) || safeEqual(tok, this.opts.password)) return true
+    }
+    const url = new URL(req.url)
+    const qTok = url.searchParams.get("token")
+    if (qTok && (safeEqual(qTok, this.opts.token) || safeEqual(qTok, this.opts.password))) return true
+
+    const cookieVal = parseCookie(req.headers.get("cookie"), SESSION_COOKIE)
+    return verifySessionToken(cookieVal, this.opts.password, this.opts.masterKey)
+  }
+
+  private async handleLogin(req: Request): Promise<Response> {
+    let body: any = {}
+    try {
+      body = await req.json()
+    } catch {
+      return Response.json({ error: "Invalid JSON" }, { status: 400 })
+    }
+    const pwd = String(body.password || "")
+    if (!pwd || (!safeEqual(pwd, this.opts.password) && !safeEqual(pwd, this.opts.token))) {
+      return Response.json({ error: "Invalid password" }, { status: 401 })
+    }
+    const session = signSessionToken(this.opts.password, this.opts.masterKey)
+    const isSecure = (req.headers.get("x-forwarded-proto") || "").includes("https") || req.url.startsWith("https://")
+    const cookie = `${SESSION_COOKIE}=${encodeURIComponent(session)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${isSecure ? "; Secure" : ""}`
+    return new Response(JSON.stringify({ ok: true, dbKind: this.store.kind }), {
+      headers: { "content-type": "application/json", "set-cookie": cookie },
+    })
+  }
+
+  // ==========================================================================
+  // Protected REST API
+  // ==========================================================================
+  private async handleApi(req: Request, url: URL): Promise<Response> {
+    const path = url.pathname
+    const method = req.method
+
+    try {
+      if (path === "/api/state" && method === "GET") {
+        return Response.json(await this.buildSnapshotPayload())
+      }
+
+      if (path === "/api/agent-command" && method === "GET") {
+        const pub = this.resolvePublicUrl(req)
+        return Response.json({
+          hubUrl: pub,
+          token: this.opts.token,
+          bossCmd: `bun run agent -- --name boss --role boss --hub ${pub} --token ${this.opts.token} --cwd /data/home/workspace/project`,
+          workerCmd: `bun run agent -- --name worker-2 --role worker --hub ${pub} --token ${this.opts.token} --cwd /data/home/workspace/project`,
+        })
+      }
+
+      // ---- Sandboxes CRUD & SSH Control ----
+      if (path === "/api/sandboxes" && method === "GET") {
+        return Response.json({ sandboxes: await this.store.listSandboxes() })
+      }
+
+      if (path === "/api/sandboxes" && method === "POST") {
+        const body = (await req.json()) as any
+        const name = String(body.name || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")
+        const sshHost = String(body.sshHost || "").trim()
+        const sshUser = String(body.sshUser || "root").trim()
+        const sshPort = Number(body.sshPort || 22)
+        const role: AgentRole = body.role === "boss" ? "boss" : "worker"
+        const authMode: SshAuthMode =
+          body.authMode === "key" || body.authMode === "password" ? body.authMode : "none"
+        const workdir = String(body.workdir || "/data/home/workspace/project").trim()
+        const autoWake = body.autoWake !== false
+
+        if (!name || !sshHost) {
+          return Response.json({ error: "name and sshHost are required" }, { status: 400 })
+        }
+
+        const rawSecret = typeof body.secret === "string" ? body.secret : ""
+        const encryptedSecret = rawSecret ? encryptSecret(rawSecret, this.opts.masterKey) : ""
+
+        const saved = await this.store.upsertSandbox({
+          name,
+          role,
+          sshHost,
+          sshPort,
+          sshUser,
+          authMode,
+          encryptedSecret,
+          workdir,
+          autoWake,
+        })
+
+        // Ensure an offline placeholder agent row exists so it appears in fleet grid immediately
+        const existingAgents = await this.store.listAgents()
+        if (!existingAgents.some((a) => a.name === name)) {
+          await this.store.upsertAgent({
+            name,
+            role,
+            status: "offline",
+            cwd: workdir,
+            branch: "",
+            host: sshHost,
+            activeTool: null,
+            pingMs: null,
+            authStatus: "unknown",
+            lastSeen: Date.now(),
+          })
+          await this.broadcastAgents()
+        }
+
+        await this.broadcastSandboxes()
+        return Response.json({ ok: true, sandbox: saved })
+      }
+
+      if (path === "/api/sandboxes/wake-all" && method === "POST") {
+        const list = await this.store.listSandboxes()
+        const hubUrl = this.resolvePublicUrl(req)
+        const results = await Promise.all(
+          list.map(async (sb) => {
+            const r = await this.wakeSandbox(sb.name, hubUrl, "main-board", false)
+            return { name: sb.name, ...r }
+          }),
+        )
+        return Response.json({ ok: true, results })
+      }
+
+      if (path === "/api/sandboxes/stop-all" && method === "POST") {
+        await this.stopAllAgentsAndSandboxes()
+        return Response.json({ ok: true })
+      }
+
+      const sbMatch = path.match(/^\/api\/sandboxes\/([a-zA-Z0-9_-]+)(?:\/(wake|stop|probe|git))?$/)
+      if (sbMatch) {
+        const name = sbMatch[1].toLowerCase()
+        const action = sbMatch[2]
+
+        if (!action && method === "DELETE") {
+          await this.store.deleteSandbox(name)
+          await this.broadcastSandboxes()
+          return Response.json({ ok: true })
+        }
+
+        if (action === "wake" && method === "POST") {
+          const r = await this.wakeSandbox(name, this.resolvePublicUrl(req), "main-board", true)
+          return Response.json(r, { status: r.ok ? 200 : 500 })
+        }
+
+        if (action === "stop" && method === "POST") {
+          const ws = this.agentSockets.get(name)
+          if (ws) this.sendFrame(ws, { type: "control", action: "cancel" })
+          const rec = await this.store.getSandbox(name)
+          if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
+          const res = await stopSandboxViaSsh(rec, this.opts.masterKey)
+          await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
+          await this.broadcastAgents()
+          return Response.json(res)
+        }
+
+        if (action === "probe" && method === "POST") {
+          const rec = await this.store.getSandbox(name)
+          if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
+          const res = await probeSandboxViaSsh(rec, this.opts.masterKey)
+          if (this.stopped) return res
+      if (res.ok) {
+            const current = (await this.store.listAgents()).find((a) => a.name === name)
+            await this.store.setAgentStatus(name, current?.status ?? "offline", current?.activeTool ?? null, {
+              authStatus: res.authStatus,
+              branch: res.branch || undefined,
+            })
+            await this.broadcastAgents()
+          }
+          return Response.json(res)
+        }
+
+        if (action === "git" && method === "POST") {
+          const rec = await this.store.getSandbox(name)
+          if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
+          const body = (await req.json()) as any
+          const encPat = await this.store.getSecretEncrypted("GITHUB_PAT")
+          const githubPat = encPat ? decryptSecret(encPat, this.opts.masterKey) : undefined
+          const res = await setupGitOnSandboxViaSsh({
+            sandbox: rec,
+            masterKey: this.opts.masterKey,
+            repoUrl: body.repoUrl ? String(body.repoUrl).trim() : undefined,
+            branch: body.branch ? String(body.branch).trim() : undefined,
+            githubPat,
+          })
+          if (res.ok && res.branch) {
+            const current = (await this.store.listAgents()).find((a) => a.name === name)
+            await this.store.setAgentStatus(name, current?.status ?? "offline", current?.activeTool ?? null, {
+              branch: res.branch,
+            })
+            await this.broadcastAgents()
+          }
+          return Response.json(res, { status: res.ok ? 200 : 500 })
+        }
+      }
+
+      // ---- Encrypted Secrets Vault (write-only) ----
+      if (path === "/api/secrets" && method === "GET") {
+        return Response.json({ secrets: await this.store.listSecrets() })
+      }
+
+      if (path === "/api/secrets" && method === "POST") {
+        const body = (await req.json()) as any
+        const key = String(body.key || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "")
+        const value = String(body.value || "")
+        if (!key || !value) {
+          return Response.json({ error: "key and value are required" }, { status: 400 })
+        }
+        const encrypted = encryptSecret(value, this.opts.masterKey)
+        await this.store.setSecret(key, encrypted, maskPreview(value))
+        await this.broadcastSecrets()
+        return Response.json({ ok: true, key, preview: maskPreview(value) })
+      }
+
+      const secMatch = path.match(/^\/api\/secrets\/([A-Za-z0-9_]+)$/)
+      if (secMatch && method === "DELETE") {
+        await this.store.deleteSecret(secMatch[1].toUpperCase())
+        await this.broadcastSecrets()
+        return Response.json({ ok: true })
+      }
+
+      // ---- Shared File Vault ----
+      if (path === "/api/files" && method === "GET") {
+        return Response.json({ files: await this.store.listFiles() })
+      }
+
+      if (path === "/api/files" && method === "POST") {
+        const ct = req.headers.get("content-type") || ""
+        let filename = "upload.bin"
+        let mimeType = "application/octet-stream"
+        let uploadedBy = req.headers.get("x-uploaded-by") || "captain"
+        let buf: Buffer
+
+        if (ct.includes("multipart/form-data")) {
+          const form = await req.formData()
+          const file = form.get("file")
+          const by = form.get("uploadedBy")
+          if (typeof by === "string" && by.trim()) uploadedBy = by.trim()
+          if (!(file instanceof File)) {
+            return Response.json({ error: "Missing 'file' field in form-data" }, { status: 400 })
+          }
+          filename = file.name || "upload.bin"
+          mimeType = file.type || "application/octet-stream"
+          buf = Buffer.from(await file.arrayBuffer())
+        } else if (ct.includes("application/json")) {
+          const body = (await req.json()) as any
+          filename = String(body.filename || "upload.bin")
+          mimeType = String(body.mimeType || "application/octet-stream")
+          if (body.uploadedBy) uploadedBy = String(body.uploadedBy)
+          buf = Buffer.from(String(body.dataBase64 || ""), "base64")
+        } else {
+          filename = req.headers.get("x-filename") || "upload.bin"
+          mimeType = ct || "application/octet-stream"
+          buf = Buffer.from(await req.arrayBuffer())
+        }
+
+        if (buf.byteLength === 0) {
+          return Response.json({ error: "File is empty" }, { status: 400 })
+        }
+        if (buf.byteLength > MAX_UPLOAD_BYTES) {
+          return Response.json({ error: `File exceeds ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB limit` }, { status: 413 })
+        }
+
+        const safeName = filename.replace(/[/\\]/g, "_").slice(0, 160)
+        const id = randomUUID().slice(0, 12)
+        const meta = await this.store.saveFile({
+          id,
+          filename: safeName,
+          mimeType,
+          sizeBytes: buf.byteLength,
+          uploadedBy,
+          dataBase64: buf.toString("base64"),
+        })
+        await this.broadcastFiles()
+        return Response.json({
+          ok: true,
+          file: meta,
+          downloadUrl: `${this.resolvePublicUrl(req)}/api/files/${meta.id}/download`,
+        })
+      }
+
+      const fileDlMatch = path.match(/^\/api\/files\/([a-zA-Z0-9_-]+)\/download$/)
+      if (fileDlMatch && method === "GET") {
+        const rec = await this.store.getFile(fileDlMatch[1])
+        if (!rec) return Response.json({ error: "File not found" }, { status: 404 })
+        const data = Buffer.from(rec.dataBase64, "base64")
+        return new Response(data, {
+          headers: {
+            "content-type": rec.mimeType || "application/octet-stream",
+            "content-disposition": `attachment; filename="${rec.filename.replace(/"/g, "")}"`,
+            "content-length": String(data.byteLength),
+          },
+        })
+      }
+
+      const fileDelMatch = path.match(/^\/api\/files\/([a-zA-Z0-9_-]+)$/)
+      if (fileDelMatch && method === "DELETE") {
+        await this.store.deleteFile(fileDelMatch[1])
+        await this.broadcastFiles()
+        return Response.json({ ok: true })
+      }
+
+      return Response.json({ error: "Not Found" }, { status: 404 })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      return Response.json({ error: msg }, { status: 500 })
     }
   }
 
-  stop(): void {
-    for (const ws of this.uiSockets) ws.close()
-    for (const ws of this.agentSockets.values()) ws.close()
-    this.uiSockets.clear()
-    this.agentSockets.clear()
-    this.server?.stop(true)
-    this.server = null
-    this.db.close()
+  // ==========================================================================
+  // Auto-Wake Engine
+  // ==========================================================================
+  private async wakeSandbox(
+    name: string,
+    hubUrl: string,
+    announceChannel?: string,
+    announceAlways = false,
+  ): Promise<{ ok: boolean; authStatus?: string; branch?: string; output?: string; error?: string }> {
+    const rec = await this.store.getSandbox(name)
+    if (!rec) {
+      return { ok: false, error: `Sandbox '${name}' is not configured` }
+    }
+    if (this.wakingInFlight.has(name)) {
+      return { ok: true, output: "Wake already in progress" }
+    }
+
+    this.wakingInFlight.add(name)
+    await this.store.setAgentStatus(name, "waking", "ssh wake", {})
+    await this.broadcastAgents()
+
+    try {
+      const res = await wakeSandboxViaSsh({
+        sandbox: rec,
+        masterKey: this.opts.masterKey,
+        hubUrl,
+        token: this.opts.token,
+      })
+
+      if (this.stopped) return res
+      if (res.ok) {
+        await this.store.setAgentStatus(name, "waking", "connecting...", {
+          authStatus: res.authStatus,
+          branch: res.branch || undefined,
+        })
+        await this.broadcastAgents()
+        if (announceChannel && announceAlways) {
+          await this.postSystemMessage(
+            announceChannel,
+            `SSH wake sent to @${name} (${rec.sshHost}). Auth: ${res.authStatus}. Waiting for WebSocket handshake...`,
+          )
+        }
+        return res
+      } else {
+        await this.store.setAgentStatus(name, "error", null, {})
+        await this.broadcastAgents()
+        if (announceChannel) {
+          await this.postSystemMessage(
+            announceChannel,
+            `SSH wake failed for @${name}: ${res.output || "unknown SSH error"}`,
+          )
+        }
+        return { ok: false, error: res.output || "SSH wake failed", output: res.output }
+      }
+    } finally {
+      this.wakingInFlight.delete(name)
+    }
   }
 
-  private sendUi(ws: ServerWebSocket<SocketData>, frame: HubToUiFrame): void {
+  private async stopAllAgentsAndSandboxes(): Promise<void> {
+    for (const [name, ws] of this.agentSockets.entries()) {
+      this.sendFrame(ws, { type: "control", action: "cancel" })
+      await this.store.setAgentStatus(name, "idle", null)
+    }
+    const sandboxes = await this.store.listSandboxes()
+    await Promise.allSettled(
+      sandboxes.map(async (sb) => {
+        const rec = await this.store.getSandbox(sb.name)
+        if (rec) await stopSandboxViaSsh(rec, this.opts.masterKey)
+      }),
+    )
+    await this.broadcastAgents()
+    await this.postSystemMessage("main-board", "Emergency STOP ALL triggered by Captain. Active turns cancelled and tmux sessions halted.")
+  }
+
+  // ==========================================================================
+  // WebSocket Handling
+  // ==========================================================================
+  private sendFrame(ws: any, frame: HubToAgentFrame | HubToUiFrame): void {
     try {
       ws.send(JSON.stringify(frame))
     } catch {
@@ -136,97 +626,130 @@ export class CrewHub {
   }
 
   private broadcastUi(frame: HubToUiFrame): void {
-    const encoded = JSON.stringify(frame)
+    const payload = JSON.stringify(frame)
     for (const ws of this.uiSockets) {
       try {
-        ws.send(encoded)
+        ws.send(payload)
       } catch {
-        // Ignore
+        this.uiSockets.delete(ws)
       }
     }
   }
 
-  private sendAgent(name: string, frame: HubToAgentFrame): boolean {
-    const ws = this.agentSockets.get(name)
-    if (!ws) return false
-    try {
-      ws.send(JSON.stringify(frame))
-      return true
-    } catch {
-      return false
-    }
+  private async broadcastAgents(): Promise<void> {
+    this.broadcastUi({ type: "agents", agents: await this.store.listAgents() })
   }
 
-  private buildSnapshot(): HubToUiFrame {
-    const channels = this.db.listChannels()
+  private async broadcastSandboxes(): Promise<void> {
+    this.broadcastUi({ type: "sandboxes", sandboxes: await this.store.listSandboxes() })
+  }
+
+  private async broadcastTasks(): Promise<void> {
+    this.broadcastUi({ type: "tasks", tasks: await this.store.listTasks() })
+  }
+
+  private async broadcastFiles(): Promise<void> {
+    this.broadcastUi({ type: "files", files: await this.store.listFiles() })
+  }
+
+  private async broadcastSecrets(): Promise<void> {
+    this.broadcastUi({ type: "secrets", secrets: await this.store.listSecrets() })
+  }
+
+  private async buildSnapshotPayload(): Promise<Extract<HubToUiFrame, { type: "snapshot" }>> {
+    const channels = await this.store.listChannels()
     const messagesByChannel: Record<string, ChatMessage[]> = {}
     for (const ch of channels) {
-      messagesByChannel[ch] = this.db.getMessages(ch, 120)
+      messagesByChannel[ch] = await this.store.getMessages(ch, 100)
     }
     return {
       type: "snapshot",
       channels,
-      agents: this.db.listAgents(),
+      agents: await this.store.listAgents(),
+      sandboxes: await this.store.listSandboxes(),
       messagesByChannel,
-      tasks: this.db.listTasks(),
-      maxHops: this.options.maxHops,
+      tasks: await this.store.listTasks(),
+      files: await this.store.listFiles(),
+      secrets: await this.store.listSecrets(),
+      maxHops: this.opts.maxHops,
+      dbKind: this.store.kind,
     }
   }
 
-  private handleSocketClose(ws: ServerWebSocket<SocketData>): void {
+  private async sendSnapshot(ws: any): Promise<void> {
+    this.sendFrame(ws, await this.buildSnapshotPayload())
+  }
+
+  private async postSystemMessage(channel: string, content: string): Promise<ChatMessage> {
+    const msg = await this.store.insertMessage({
+      channel,
+      sender: "system",
+      senderType: "system",
+      content,
+      hopCount: 0,
+    })
+    this.broadcastUi({ type: "message", message: msg })
+    return msg
+  }
+
+  private async handleWsClose(ws: any): Promise<void> {
+    if (this.stopped) return
     if (ws.data.kind === "ui") {
       this.uiSockets.delete(ws)
-    } else if (ws.data.kind === "agent" && ws.data.agentName) {
+      return
+    }
+    if (ws.data.kind === "agent" && ws.data.agentName) {
       const name = ws.data.agentName
       if (this.agentSockets.get(name) === ws) {
         this.agentSockets.delete(name)
-        this.db.setAgentStatus(name, "offline", null)
-        this.broadcastUi({ type: "agents", agents: this.db.listAgents() })
+        await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
+        await this.broadcastAgents()
       }
     }
   }
 
-  private handleSocketMessage(ws: ServerWebSocket<SocketData>, raw: string): void {
-    let frame: any
+  private async handleWsMessage(ws: any, raw: string): Promise<void> {
+    let frame: AgentToHubFrame | UiToHubFrame
     try {
       frame = JSON.parse(raw)
     } catch {
-      ws.send(JSON.stringify({ type: "error", message: "Invalid JSON frame" }))
+      this.sendFrame(ws, { type: "error", message: "Invalid JSON frame" })
       return
     }
 
-    if (ws.data.kind === "unauthenticated") {
+    // 1. Authentication handshake
+    if (ws.data.kind === "unauth") {
       if (frame.type === "ui_auth") {
-        if (frame.token !== this.options.token) {
-          this.sendUi(ws, { type: "error", message: "Invalid access token" })
-          ws.close()
+        const okToken = frame.token && (safeEqual(frame.token, this.opts.token) || safeEqual(frame.token, this.opts.password))
+        const okPwd = frame.password && (safeEqual(frame.password, this.opts.password) || safeEqual(frame.password, this.opts.token))
+        if (!okToken && !okPwd) {
+          this.sendFrame(ws, { type: "error", message: "Invalid credentials" })
+          ws.close(4001, "Unauthorized")
           return
         }
         ws.data.kind = "ui"
         this.uiSockets.add(ws)
-        this.sendUi(ws, this.buildSnapshot())
+        await this.sendSnapshot(ws)
         return
       }
 
       if (frame.type === "agent_register") {
-        const reg = frame as Extract<AgentToHubFrame, { type: "agent_register" }>
-        if (reg.token !== this.options.token) {
-          ws.send(JSON.stringify({ type: "error", message: "Invalid access token" }))
-          ws.close()
+        if (!safeEqual(frame.token, this.opts.token)) {
+          this.sendFrame(ws, { type: "error", message: "Invalid agent token" })
+          ws.close(4001, "Unauthorized")
           return
         }
-        const name = reg.name.trim().toLowerCase()
-        if (!/^[a-z0-9_-]{1,32}$/.test(name)) {
-          ws.send(JSON.stringify({ type: "error", message: "Invalid agent name" }))
-          ws.close()
+        const name = frame.name.trim().toLowerCase()
+        if (!name || !/^[a-z0-9_-]+$/.test(name)) {
+          this.sendFrame(ws, { type: "error", message: "Invalid agent name" })
+          ws.close(4002, "Invalid agent name")
           return
         }
 
-        // Replace stale connection if any
         const prev = this.agentSockets.get(name)
         if (prev && prev !== ws) {
           try {
-            prev.close()
+            prev.close(4000, "Replaced by newer connection")
           } catch {
             // Ignore
           }
@@ -238,191 +761,273 @@ export class CrewHub {
 
         const info: AgentInfo = {
           name,
-          role: reg.role,
+          role: frame.role,
           status: "idle",
-          cwd: reg.cwd,
-          branch: reg.branch,
-          host: reg.host,
+          cwd: frame.cwd,
+          branch: frame.branch,
+          host: frame.host,
           activeTool: null,
+          pingMs: 0,
+          authStatus: frame.authStatus ?? "unknown",
           lastSeen: Date.now(),
         }
-        this.db.upsertAgent(info)
+        await this.store.upsertAgent(info)
+        this.sendFrame(ws, { type: "registered", agent: info, maxHops: this.opts.maxHops })
+        await this.broadcastAgents()
 
-        ws.send(
-          JSON.stringify({
-            type: "registered",
-            agent: info,
-            maxHops: this.options.maxHops,
-          } satisfies HubToAgentFrame),
-        )
-        this.broadcastUi({ type: "agents", agents: this.db.listAgents() })
+        // Drain any pending auto-wake dispatches queued while this agent was asleep!
+        const pending = await this.store.drainPending(name)
+        for (const item of pending) {
+          const msg = await this.store.getMessageById(item.messageId)
+          if (msg) {
+            await this.dispatchToConnectedAgent(name, item.channel, msg)
+          }
+        }
         return
       }
 
-      ws.send(JSON.stringify({ type: "error", message: "Authenticate first" }))
+      this.sendFrame(ws, { type: "error", message: "Must authenticate first" })
       return
     }
 
+    // 2. Authenticated Web UI frames
     if (ws.data.kind === "ui") {
-      this.handleUiFrame(frame as UiToHubFrame)
+      await this.handleUiFrame(frame as UiToHubFrame)
       return
     }
 
+    // 3. Authenticated Agent frames
     if (ws.data.kind === "agent" && ws.data.agentName) {
-      this.handleAgentFrame(ws.data.agentName, frame as AgentToHubFrame)
+      await this.handleAgentFrame(ws.data.agentName, frame as AgentToHubFrame)
     }
   }
 
-  private handleUiFrame(frame: UiToHubFrame): void {
+  private async handleUiFrame(frame: UiToHubFrame): Promise<void> {
     switch (frame.type) {
       case "human_message": {
+        const channel = frame.channel.trim() || "main-board"
         const content = frame.content.trim()
         if (!content) return
-        const channel = frame.channel || "main-board"
-        const msg = this.db.insertMessage({
+
+        const saved = await this.store.insertMessage({
           channel,
           sender: "captain",
           senderType: "human",
           content,
           hopCount: 0,
         })
-        this.broadcastUi({ type: "message", message: msg })
-        this.routeMessage(msg)
+        this.broadcastUi({ type: "message", message: saved })
+        await this.routeMessage(saved)
         break
       }
+
       case "agent_control": {
-        this.sendAgent(frame.agent, {
-          type: "control",
-          action: frame.action,
-          channel: frame.channel,
-        })
+        const target = this.agentSockets.get(frame.agent.toLowerCase())
+        if (target) {
+          this.sendFrame(target, {
+            type: "control",
+            action: frame.action,
+            channel: frame.channel,
+            ts: Date.now(),
+          })
+        }
         break
       }
+
+      case "stop_all": {
+        for (const [name, ws] of this.agentSockets.entries()) {
+          this.sendFrame(ws, { type: "control", action: "cancel" })
+          await this.store.setAgentStatus(name, "idle", null)
+        }
+        await this.broadcastAgents()
+        await this.postSystemMessage("main-board", "STOP ALL sent to all connected agents.")
+        break
+      }
+
       case "task_upsert": {
-        this.db.upsertTask(frame.task)
-        this.broadcastUi({ type: "tasks", tasks: this.db.listTasks() })
+        await this.store.upsertTask(frame.task)
+        await this.broadcastTasks()
         break
       }
+
       case "task_delete": {
-        this.db.deleteTask(frame.id)
-        this.broadcastUi({ type: "tasks", tasks: this.db.listTasks() })
+        await this.store.deleteTask(frame.id)
+        await this.broadcastTasks()
         break
       }
-      default:
-        break
     }
   }
 
-  private handleAgentFrame(agentName: string, frame: AgentToHubFrame): void {
+  private async handleAgentFrame(agentName: string, frame: AgentToHubFrame): Promise<void> {
     switch (frame.type) {
       case "agent_status": {
-        this.db.setAgentStatus(agentName, frame.status, frame.activeTool, frame.branch)
-        this.broadcastUi({ type: "agents", agents: this.db.listAgents() })
+        await this.store.setAgentStatus(agentName, frame.status, frame.activeTool, {
+          branch: frame.branch,
+          authStatus: frame.authStatus,
+        })
+        await this.broadcastAgents()
         break
       }
+
+      case "pong": {
+        const pingMs = Math.max(0, Date.now() - Number(frame.ts || Date.now()))
+        const current = (await this.store.listAgents()).find((a) => a.name === agentName)
+        await this.store.setAgentStatus(agentName, current?.status ?? "idle", current?.activeTool ?? null, {
+          pingMs,
+        })
+        await this.broadcastAgents()
+        break
+      }
+
       case "agent_stream": {
         this.broadcastUi({ type: "stream", event: frame.event })
         break
       }
+
       case "task_upsert": {
-        this.db.upsertTask(frame.task)
-        this.broadcastUi({ type: "tasks", tasks: this.db.listTasks() })
+        await this.store.upsertTask(frame.task)
+        await this.broadcastTasks()
         break
       }
+
       case "agent_message": {
         const content = frame.content.trim()
         if (!content) return
-        const agent = this.db.listAgents().find((a) => a.name === agentName)
-        const senderType = agent?.role === "boss" ? "boss" : "worker"
+        const agents = await this.store.listAgents()
+        const info = agents.find((a) => a.name === agentName)
+        const senderType = info?.role === "boss" ? "boss" : "worker"
 
-        // Parse any [TASK ...] markers in the agent's message
-        const parsedTasks = parseTaskMarkers(content)
-        if (parsedTasks.length > 0) {
-          for (const t of parsedTasks) {
-            this.db.upsertTask(t)
-          }
-          this.broadcastUi({ type: "tasks", tasks: this.db.listTasks() })
-        }
+        await this.parseAndApplyTaskMarkers(content)
 
-        const msg = this.db.insertMessage({
+        const saved = await this.store.insertMessage({
           channel: frame.channel,
           sender: agentName,
           senderType,
           content,
           hopCount: frame.hopCount,
         })
-        this.broadcastUi({ type: "message", message: msg })
-        this.routeMessage(msg)
+        this.broadcastUi({ type: "message", message: saved })
+        await this.routeMessage(saved)
         break
       }
-      default:
-        break
     }
   }
 
-  private routeMessage(msg: ChatMessage): void {
-    const agents = this.db.listAgents()
-    const onlineSet = new Set(this.agentSockets.keys())
-
-    // Direct DM channel: dm:<agentName>
-    if (msg.channel.startsWith("dm:")) {
-      const target = msg.channel.slice(3)
-      if (msg.sender !== target && onlineSet.has(target)) {
-        this.dispatchToAgent(target, msg, agents)
+  private async parseAndApplyTaskMarkers(content: string): Promise<void> {
+    const regex = /\[TASK\s+([^\]]+)\]/g
+    let updated = false
+    for (const match of content.matchAll(regex)) {
+      const attrsRaw = match[1]
+      const attrs: Record<string, string> = {}
+      for (const kv of attrsRaw.matchAll(/(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)) {
+        attrs[kv[1]] = kv[2] ?? kv[3] ?? kv[4] ?? ""
       }
-      return
-    }
-
-    // Group channel (#main-board or custom)
-    const mentions = extractMentions(msg.content)
-    const targets: string[] = []
-
-    if (mentions.length > 0) {
-      for (const m of mentions) {
-        if (m === "all" && msg.senderType === "human") {
-          for (const name of onlineSet) {
-            if (!targets.includes(name)) targets.push(name)
-          }
-        } else if (onlineSet.has(m) && m !== msg.sender && !targets.includes(m)) {
-          targets.push(m)
-        }
-      }
-    } else if (msg.senderType === "human") {
-      // Unmentioned human message in #main-board defaults to @boss if online
-      const boss = agents.find((a) => a.role === "boss" && onlineSet.has(a.name))
-      if (boss) targets.push(boss.name)
-    }
-
-    if (targets.length === 0) return
-
-    // Anti-loop hop guard for agent-to-agent messages
-    if (msg.senderType !== "human" && msg.hopCount >= this.options.maxHops) {
-      const sysMsg = this.db.insertMessage({
-        channel: msg.channel,
-        sender: "system",
-        senderType: "system",
-        content: `Hop limit (${this.options.maxHops}) reached for automated agent-to-agent mentions. Mention an agent yourself to continue.`,
-        hopCount: msg.hopCount,
+      if (!attrs.id || !attrs.title) continue
+      const validStatuses: TaskStatus[] = ["queued", "in_progress", "pr_ready", "done", "blocked"]
+      const status = validStatuses.includes(attrs.status as TaskStatus)
+        ? (attrs.status as TaskStatus)
+        : "queued"
+      await this.store.upsertTask({
+        id: attrs.id,
+        title: attrs.title,
+        assignee: attrs.assignee ?? "",
+        branch: attrs.branch ?? "",
+        status,
+        prUrl: attrs.pr ?? attrs.prUrl ?? "",
+        notes: attrs.notes ?? "",
       })
-      this.broadcastUi({ type: "message", message: sysMsg })
-      return
+      updated = true
     }
-
-    for (const target of targets) {
-      this.dispatchToAgent(target, msg, agents)
-    }
+    if (updated) await this.broadcastTasks()
   }
 
-  private dispatchToAgent(target: string, msg: ChatMessage, agents: AgentInfo[]): void {
-    const recentContext = this.db.getMessages(msg.channel, 20)
-    const tasks = this.db.listTasks()
-    this.sendAgent(target, {
+  private async dispatchToConnectedAgent(targetName: string, channel: string, msg: ChatMessage): Promise<boolean> {
+    const targetWs = this.agentSockets.get(targetName)
+    if (!targetWs) return false
+    const recentContext = await this.store.getMessages(channel, 20)
+    const agents = await this.store.listAgents()
+    const tasks = await this.store.listTasks()
+    const files = await this.store.listFiles()
+    this.sendFrame(targetWs, {
       type: "dispatch_prompt",
-      channel: msg.channel,
+      channel,
       message: msg,
       recentContext,
       agents,
       tasks,
+      files,
     })
+    return true
   }
+
+  private async routeMessage(msg: ChatMessage): Promise<void> {
+    const targets = new Set<string>()
+    const allAgents = await this.store.listAgents()
+    const allSandboxes = await this.store.listSandboxes()
+    const knownNames = new Set<string>([
+      ...allAgents.map((a) => a.name),
+      ...allSandboxes.map((s) => s.name),
+    ])
+
+    if (msg.channel.startsWith("dm:")) {
+      const dmTarget = msg.channel.slice(3).toLowerCase()
+      if (msg.sender !== dmTarget && knownNames.has(dmTarget)) {
+        targets.add(dmTarget)
+      }
+    } else {
+      const mentions = extractMentions(msg.content)
+      if (mentions.includes("all") && msg.senderType === "human") {
+        for (const name of knownNames) targets.add(name)
+      } else {
+        for (const m of mentions) {
+          if (m !== msg.sender && knownNames.has(m)) {
+            targets.add(m)
+          }
+        }
+      }
+
+      // If human posts in #main-board without any @mention, default-route to @boss
+      if (targets.size === 0 && msg.senderType === "human") {
+        const boss = allAgents.find((a) => a.role === "boss") ?? allSandboxes.find((s) => s.role === "boss")
+        if (boss) targets.add(boss.name)
+      }
+    }
+
+    if (targets.size === 0) return
+
+    // Anti-infinite-loop guard for agent-to-agent hops
+    if (msg.senderType !== "human" && msg.hopCount >= this.opts.maxHops) {
+      await this.postSystemMessage(
+        msg.channel,
+        `Auto-dispatch paused after ${this.opts.maxHops} agent hops to prevent chatter loops. Reply as human to continue.`,
+      )
+      return
+    }
+
+    for (const targetName of targets) {
+      const sent = await this.dispatchToConnectedAgent(targetName, msg.channel, msg)
+      if (sent) continue
+
+      // Target is offline — check if we have a Sandbox SSH config for Auto-Wake!
+      const sb = await this.store.getSandbox(targetName)
+      if (sb && sb.autoWake) {
+        await this.store.enqueuePending(targetName, msg.channel, msg.id)
+        await this.postSystemMessage(
+          msg.channel,
+          `@${targetName} is asleep — waking sandbox (${sb.sshHost}) via SSH and queueing your message for automatic delivery...`,
+        )
+        const hubUrl = this.resolvePublicUrl()
+        void this.wakeSandbox(targetName, hubUrl, msg.channel, false)
+      } else {
+        await this.postSystemMessage(
+          msg.channel,
+          `@${targetName} is offline and has no auto-wake sandbox configured. Start it or add its SSH config in Sandboxes.`,
+        )
+      }
+    }
+  }
+}
+
+export function generateDefaultToken(): string {
+  return randomBytes(20).toString("hex")
 }

@@ -2,14 +2,16 @@ import { execSync } from "child_process"
 import { readFileSync } from "fs"
 import { hostname } from "os"
 import { join } from "path"
-import { ACPClient, type ACPToolEvent } from "./acp-client"
+import { ACPClient, findOpencodeBinary, type ACPToolEvent } from "./acp-client"
 import type {
   AgentInfo,
   AgentRole,
   AgentToHubFrame,
+  AuthStatus,
   ChatMessage,
   CrewTask,
   HubToAgentFrame,
+  SharedFileMeta,
 } from "./protocol"
 
 export interface AgentDaemonOptions {
@@ -36,6 +38,23 @@ function detectGitBranch(cwd: string): string {
   }
 }
 
+function detectOpencodeAuth(acpCommand?: string): AuthStatus {
+  if (acpCommand && acpCommand !== "opencode") return "ready"
+  try {
+    const bin = findOpencodeBinary()
+    const out = execSync(`"${bin}" auth list`, {
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 5000,
+    }).toString("utf8")
+    if (/0 credentials|no credentials|not logged in/i.test(out)) return "needs_login"
+    return out.trim().length > 0 ? "ready" : "unknown"
+  } catch (err: any) {
+    const combined = `${err?.stdout || ""}\n${err?.stderr || ""}`
+    if (/0 credentials|no credentials|not logged in/i.test(combined)) return "needs_login"
+    return "unknown"
+  }
+}
+
 function loadRolePrompt(role: AgentRole, name: string): string {
   const file = join(import.meta.dir, "..", "prompts", role === "boss" ? "boss.md" : "worker.md")
   try {
@@ -56,6 +75,7 @@ export class CrewAgentDaemon {
   private busy = false
   private currentChannel: string | null = null
   private rolePrompt: string
+  private keepaliveTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(opts: AgentDaemonOptions) {
     this.opts = {
@@ -68,10 +88,21 @@ export class CrewAgentDaemon {
   start(): void {
     this.stopped = false
     this.connectWs()
+
+    // While actively working, ping Render /api/health every 4 minutes so free-tier hub never sleeps mid-task
+    this.keepaliveTimer = setInterval(() => {
+      if (!this.busy) return
+      const httpBase = this.normalizeHttpUrl(this.opts.hubUrl)
+      fetch(`${httpBase}/api/health`).catch(() => {})
+    }, 4 * 60 * 1000)
   }
 
   stop(): void {
     this.stopped = true
+    if (this.keepaliveTimer) {
+      clearInterval(this.keepaliveTimer)
+      this.keepaliveTimer = null
+    }
     for (const client of this.clientsByChannel.values()) {
       client.disconnect()
     }
@@ -85,6 +116,13 @@ export class CrewAgentDaemon {
       }
       this.ws = null
     }
+  }
+
+  private normalizeHttpUrl(raw: string): string {
+    const trimmed = raw.trim().replace(/\/+$/, "").replace(/\/ws$/, "")
+    if (trimmed.startsWith("ws://")) return `http://${trimmed.slice(5)}`
+    if (trimmed.startsWith("wss://")) return `https://${trimmed.slice(6)}`
+    return trimmed
   }
 
   private normalizeWsUrl(raw: string): string {
@@ -104,6 +142,7 @@ export class CrewAgentDaemon {
 
     ws.addEventListener("open", () => {
       this.reconnectDelayMs = 1000
+      const authStatus = detectOpencodeAuth(this.opts.acpCommand)
       this.send({
         type: "agent_register",
         token: this.opts.token,
@@ -112,6 +151,7 @@ export class CrewAgentDaemon {
         cwd: this.opts.cwd,
         branch: detectGitBranch(this.opts.cwd),
         host: hostname(),
+        authStatus,
       })
     })
 
@@ -146,7 +186,7 @@ export class CrewAgentDaemon {
     switch (frame.type) {
       case "registered": {
         console.log(
-          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, branch=${frame.agent.branch || "none"})`,
+          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, branch=${frame.agent.branch || "none"}, auth=${frame.agent.authStatus})`,
         )
         break
       }
@@ -156,7 +196,7 @@ export class CrewAgentDaemon {
       }
       case "control": {
         if (frame.action === "ping") {
-          this.send({ type: "pong" })
+          this.send({ type: "pong", ts: frame.ts ?? Date.now() })
           return
         }
         if (frame.action === "cancel") {
@@ -192,11 +232,18 @@ export class CrewAgentDaemon {
   private getOrCreateClient(channel: string): ACPClient {
     let client = this.clientsByChannel.get(channel)
     if (!client) {
+      const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
       client = new ACPClient({
         cwd: this.opts.cwd,
         command: this.opts.acpCommand,
         args: this.opts.acpArgs,
         autoApprove: this.opts.autoApprove ?? true,
+        env: {
+          ...process.env,
+          OPENCREW_HUB: httpHub,
+          OPENCREW_TOKEN: this.opts.token,
+          OPENCREW_AGENT: this.opts.name,
+        },
       })
       client.on("close", () => {
         this.primedChannels.delete(channel)
@@ -209,10 +256,11 @@ export class CrewAgentDaemon {
   private buildPrompt(frame: Extract<HubToAgentFrame, { type: "dispatch_prompt" }>): string {
     const isFirstTurn = !this.primedChannels.has(frame.channel)
     const parts: string[] = []
+    const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
 
     if (isFirstTurn) {
       parts.push(this.rolePrompt)
-      parts.push(`Workspace directory: ${this.opts.cwd}`)
+      parts.push(`Workspace directory: ${this.opts.cwd}\nHub URL: ${httpHub} (env vars OPENCREW_HUB and OPENCREW_TOKEN are set for Shared File Vault curl access)`)
     }
 
     const roster = frame.agents
@@ -225,6 +273,14 @@ export class CrewAgentDaemon {
         .map((t: CrewTask) => `- [${t.id}] ${t.title} | assignee=@${t.assignee || "unassigned"} | branch=${t.branch || "-"} | status=${t.status}`)
         .join("\n")
       parts.push(`Current Task Board:\n${taskLines}`)
+    }
+
+    if (frame.files && frame.files.length > 0) {
+      const fileLines = frame.files
+        .slice(0, 15)
+        .map((f: SharedFileMeta) => `- [${f.id}] ${f.filename} (${Math.ceil(f.sizeBytes / 1024)} KB, by ${f.uploadedBy}) -> curl -H "Authorization: Bearer $OPENCREW_TOKEN" "$OPENCREW_HUB/api/files/${f.id}/download" -o "${f.filename}"`)
+        .join("\n")
+      parts.push(`Shared File Vault:\n${fileLines}`)
     }
 
     if (frame.recentContext.length > 1) {

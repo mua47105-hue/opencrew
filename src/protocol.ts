@@ -1,6 +1,8 @@
 export type AgentRole = "boss" | "worker"
-export type AgentStatus = "offline" | "idle" | "working" | "error"
+export type AgentStatus = "offline" | "waking" | "idle" | "working" | "error"
+export type AuthStatus = "unknown" | "ready" | "needs_login"
 export type TaskStatus = "queued" | "in_progress" | "pr_ready" | "done" | "blocked"
+export type SshAuthMode = "none" | "key" | "password"
 
 export interface AgentInfo {
   name: string
@@ -10,7 +12,41 @@ export interface AgentInfo {
   branch: string
   host: string
   activeTool: string | null
+  pingMs: number | null
+  authStatus: AuthStatus
   lastSeen: number
+}
+
+export interface SandboxConfig {
+  name: string
+  role: AgentRole
+  sshHost: string
+  sshPort: number
+  sshUser: string
+  authMode: SshAuthMode
+  hasSecret: boolean
+  workdir: string
+  autoWake: boolean
+  updatedAt: number
+}
+
+export interface SandboxRecord extends SandboxConfig {
+  encryptedSecret: string
+}
+
+export interface SharedFileMeta {
+  id: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+  uploadedBy: string
+  createdAt: number
+}
+
+export interface SecretMeta {
+  key: string
+  preview: string
+  updatedAt: number
 }
 
 export interface ChatMessage {
@@ -55,12 +91,14 @@ export type AgentToHubFrame =
       cwd: string
       branch: string
       host: string
+      authStatus?: AuthStatus
     }
   | {
       type: "agent_status"
       status: AgentStatus
       activeTool: string | null
       branch?: string
+      authStatus?: AuthStatus
     }
   | {
       type: "agent_stream"
@@ -78,6 +116,7 @@ export type AgentToHubFrame =
     }
   | {
       type: "pong"
+      ts: number
     }
 
 // Frames sent from Hub -> Agent
@@ -94,11 +133,13 @@ export type HubToAgentFrame =
       recentContext: ChatMessage[]
       agents: AgentInfo[]
       tasks: CrewTask[]
+      files: SharedFileMeta[]
     }
   | {
       type: "control"
       action: "cancel" | "reset" | "ping"
       channel?: string
+      ts?: number
     }
   | {
       type: "error"
@@ -111,9 +152,13 @@ export type HubToUiFrame =
       type: "snapshot"
       channels: string[]
       agents: AgentInfo[]
+      sandboxes: SandboxConfig[]
       messagesByChannel: Record<string, ChatMessage[]>
       tasks: CrewTask[]
+      files: SharedFileMeta[]
+      secrets: SecretMeta[]
       maxHops: number
+      dbKind: "sqlite" | "postgres"
     }
   | {
       type: "message"
@@ -124,8 +169,20 @@ export type HubToUiFrame =
       agents: AgentInfo[]
     }
   | {
+      type: "sandboxes"
+      sandboxes: SandboxConfig[]
+    }
+  | {
       type: "tasks"
       tasks: CrewTask[]
+    }
+  | {
+      type: "files"
+      files: SharedFileMeta[]
+    }
+  | {
+      type: "secrets"
+      secrets: SecretMeta[]
     }
   | {
       type: "stream"
@@ -140,7 +197,8 @@ export type HubToUiFrame =
 export type UiToHubFrame =
   | {
       type: "ui_auth"
-      token: string
+      token?: string
+      password?: string
     }
   | {
       type: "human_message"
@@ -150,8 +208,11 @@ export type UiToHubFrame =
   | {
       type: "agent_control"
       agent: string
-      action: "cancel" | "reset"
+      action: "cancel" | "reset" | "ping"
       channel?: string
+    }
+  | {
+      type: "stop_all"
     }
   | {
       type: "task_upsert"

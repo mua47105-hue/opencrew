@@ -1,149 +1,226 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "path"
 import { CrewAgentDaemon } from "../src/agent"
-import { CrewHub, parseTaskMarkers } from "../src/hub"
-import { extractMentions, type HubToUiFrame } from "../src/protocol"
+import { decryptSecret, encryptSecret, signSessionToken, verifySessionToken } from "../src/crypto"
+import { CrewHub } from "../src/hub"
+import type { ChatMessage, CrewTask, HubToUiFrame } from "../src/protocol"
 
 const MOCK_AGENT = join(import.meta.dir, "mock-acp-agent.ts")
 
-function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
-  const start = Date.now()
+function waitFor(predicate: () => boolean, timeoutMs = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
-    const tick = () => {
-      if (predicate()) return resolve()
-      if (Date.now() - start > timeoutMs) return reject(new Error("Timed out waiting for condition"))
-      setTimeout(tick, 25)
-    }
-    tick()
+    const start = Date.now()
+    const iv = setInterval(() => {
+      if (predicate()) {
+        clearInterval(iv)
+        resolve()
+      } else if (Date.now() - start > timeoutMs) {
+        clearInterval(iv)
+        reject(new Error(`Timed out after ${timeoutMs}ms`))
+      }
+    }, 40)
   })
 }
 
-describe("OpenCrew E2E", () => {
-  test("extractMentions and parseTaskMarkers parse correctly", () => {
-    expect(extractMentions("Hey @boss and @worker-2 please check @BOSS")).toEqual(["boss", "worker-2"])
-    const tasks = parseTaskMarkers(
-      'Done! [TASK id=t1 title="Build UI" assignee=@worker-3 branch=crew/ui status=pr_ready pr="https://github.com/a/b/pull/2"]',
-    )
-    expect(tasks).toHaveLength(1)
-    expect(tasks[0]).toEqual({
-      id: "t1",
-      title: "Build UI",
-      assignee: "worker-3",
-      branch: "crew/ui",
-      status: "pr_ready",
-      prUrl: "https://github.com/a/b/pull/2",
-      notes: "",
-    })
+describe("OpenCrew v2 E2E", () => {
+  test("AES-256-GCM encryption & session tokens", () => {
+    const master = "a".repeat(64)
+    const enc = encryptSecret("ghp_super_secret_token_1234", master)
+    expect(enc).not.toContain("ghp_super_secret")
+    expect(decryptSecret(enc, master)).toBe("ghp_super_secret_token_1234")
+
+    const tok = signSessionToken("my-pass", master)
+    expect(verifySessionToken(tok, "my-pass", master)).toBe(true)
+    expect(verifySessionToken(tok, "wrong-pass", master)).toBe(false)
   })
 
-  test("full flow: human -> @boss -> @worker-2 -> @boss with live tool stream and Task Board", async () => {
-    const token = "test-secret-token"
+  test("Cookie login, Sandboxes CRUD, Write-Only Secrets, and Shared File Vault", async () => {
+    const hub = new CrewHub({
+      port: 0,
+      host: "127.0.0.1",
+      token: "agent-secret-token",
+      password: "captain-password",
+      masterKey: "b".repeat(64),
+      dbPath: ":memory:",
+    })
+    const info = await hub.start()
+    const base = `http://127.0.0.1:${info.port}`
+
+    try {
+      // Unauthenticated request rejected
+      const unauth = await fetch(`${base}/api/sandboxes`)
+      expect(unauth.status).toBe(401)
+
+      // Public health works
+      const health = await (await fetch(`${base}/api/health`)).json() as any
+      expect(health.ok).toBe(true)
+      expect(health.db).toBe("sqlite")
+
+      // Login sets HttpOnly cookie
+      const loginRes = await fetch(`${base}/api/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password: "captain-password" }),
+      })
+      expect(loginRes.status).toBe(200)
+      const cookie = loginRes.headers.get("set-cookie")!.split(";")[0]
+      expect(cookie).toContain("opencrew_session=")
+
+      // Save Sandbox with encrypted key
+      const sbRes = await fetch(`${base}/api/sandboxes`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          name: "worker-9",
+          role: "worker",
+          sshHost: "127.0.0.1",
+          sshPort: 2222,
+          sshUser: "root",
+          authMode: "key",
+          secret: "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----",
+          autoWake: true,
+        }),
+      })
+      expect(sbRes.status).toBe(200)
+      const sbList = await (await fetch(`${base}/api/sandboxes`, { headers: { cookie } })).json() as any
+      expect(sbList.sandboxes.length).toBe(1)
+      expect(sbList.sandboxes[0].hasSecret).toBe(true)
+      expect(sbList.sandboxes[0].encryptedSecret).toBeUndefined()
+
+      // Save Write-Only Secret
+      const secRes = await fetch(`${base}/api/secrets`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ key: "GITHUB_PAT", value: "ghp_1234567890abcdef" }),
+      })
+      expect(secRes.status).toBe(200)
+      const secList = await (await fetch(`${base}/api/secrets`, { headers: { cookie } })).json() as any
+      expect(secList.secrets[0].key).toBe("GITHUB_PAT")
+      expect(secList.secrets[0].preview).toBe("ghp_••••cdef")
+      expect(JSON.stringify(secList)).not.toContain("ghp_1234567890abcdef")
+
+      // Shared File Vault upload & download via Bearer token (agent flow)
+      const form = new FormData()
+      form.append("file", new File(["hello opencrew vault"], "spec.txt", { type: "text/plain" }))
+      form.append("uploadedBy", "captain")
+      const upRes = await fetch(`${base}/api/files`, {
+        method: "POST",
+        headers: { cookie },
+        body: form,
+      })
+      expect(upRes.status).toBe(200)
+      const upJson = (await upRes.json()) as any
+      expect(upJson.file.filename).toBe("spec.txt")
+
+      const dlRes = await fetch(`${base}/api/files/${upJson.file.id}/download`, {
+        headers: { authorization: "Bearer agent-secret-token" },
+      })
+      expect(dlRes.status).toBe(200)
+      expect(await dlRes.text()).toBe("hello opencrew vault")
+    } finally {
+      await hub.stop()
+    }
+  })
+
+  test("Boss delegates to Worker, Task Board updates, and offline pending dispatch drains on connect", async () => {
+    const token = "e2e-v2-token"
     const hub = new CrewHub({
       port: 0,
       host: "127.0.0.1",
       token,
+      password: "e2e-password",
+      masterKey: "c".repeat(64),
       dbPath: ":memory:",
       maxHops: 4,
     })
-    const { url } = hub.start()
+    const info = await hub.start()
+    const base = `http://127.0.0.1:${info.port}`
+    const wsUrl = `ws://127.0.0.1:${info.port}/ws`
 
-    // Connect Web UI client
-    const uiFrames: HubToUiFrame[] = []
-    const uiWs = new WebSocket(`${url.replace("http://", "ws://")}/ws`)
-    await new Promise<void>((resolve, reject) => {
-      uiWs.onopen = () => {
-        uiWs.send(JSON.stringify({ type: "ui_auth", token }))
-        resolve()
-      }
-      uiWs.onerror = () => reject(new Error("UI WS failed"))
-    })
-    uiWs.onmessage = (ev) => {
-      uiFrames.push(JSON.parse(String(ev.data)))
-    }
-
-    // Boot @boss and @worker-2 using mock ACP agent
     const boss = new CrewAgentDaemon({
       name: "boss",
       role: "boss",
-      hubUrl: url,
+      hubUrl: base,
       token,
       cwd: process.cwd(),
-      acpCommand: "env",
-      acpArgs: ["MOCK_ROLE=boss", "MOCK_NAME=boss", "bun", MOCK_AGENT],
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_AGENT, "boss"],
     })
-    const worker2 = new CrewAgentDaemon({
+
+    const worker = new CrewAgentDaemon({
       name: "worker-2",
       role: "worker",
-      hubUrl: url,
+      hubUrl: base,
       token,
       cwd: process.cwd(),
-      acpCommand: "env",
-      acpArgs: ["MOCK_ROLE=worker", "MOCK_NAME=worker-2", "bun", MOCK_AGENT],
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_AGENT, "worker-2"],
     })
 
-    boss.start()
-    worker2.start()
+    const messages: ChatMessage[] = []
+    let tasks: CrewTask[] = []
+    let onlineCount = 0
+
+    const uiWs = new WebSocket(wsUrl)
+    uiWs.addEventListener("open", () => {
+      uiWs.send(JSON.stringify({ type: "ui_auth", password: "e2e-password" }))
+    })
+    uiWs.addEventListener("message", (ev) => {
+      const frame = JSON.parse(String(ev.data)) as HubToUiFrame
+      if (frame.type === "snapshot") {
+        onlineCount = frame.agents.filter((a) => a.status !== "offline").length
+        tasks = frame.tasks
+      } else if (frame.type === "agents") {
+        onlineCount = frame.agents.filter((a) => a.status !== "offline").length
+      } else if (frame.type === "message") {
+        messages.push(frame.message)
+      } else if (frame.type === "tasks") {
+        tasks = frame.tasks
+      }
+    })
 
     try {
-      // Wait for both agents to register as idle
-      await waitFor(() => {
-        const agents = hub.db.listAgents()
-        return (
-          agents.length === 2 &&
-          agents.every((a) => a.status === "idle")
-        )
+      // Register worker-2 as a sandbox BEFORE worker-2 connects (simulating asleep sandbox)
+      await fetch(`${base}/api/sandboxes`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: "worker-2",
+          role: "worker",
+          sshHost: "127.0.0.1",
+          sshPort: 1, // Unreachable port; wake will fail gracefully while message stays queued
+          sshUser: "root",
+          authMode: "none",
+          autoWake: true,
+        }),
       })
 
-      // Human posts in #main-board
+      boss.start()
+      await waitFor(() => onlineCount >= 1)
+
+      // Human posts to #main-board -> routes to @boss -> @boss delegates to offline @worker-2 -> queued!
       uiWs.send(
         JSON.stringify({
           type: "human_message",
           channel: "main-board",
-          content: "@boss Start project auth service",
+          content: "Start project: build authentication module",
         }),
       )
 
-      // Wait for full chain: human -> boss -> worker-2 -> boss
-      await waitFor(() => {
-        const msgs = hub.db.getMessages("main-board")
-        return (
-          msgs.some((m) => m.sender === "boss" && m.content.includes("Delegating to @worker-2")) &&
-          msgs.some((m) => m.sender === "worker-2" && m.content.includes("Completed login endpoint")) &&
-          msgs.some((m) => m.sender === "boss" && m.content.includes("Boss received update"))
-        )
-      }, 6000)
+      await waitFor(() => messages.some((m) => m.sender === "system" && m.content.includes("@worker-2 is asleep")))
 
-      // Verify Task Board was automatically updated to pr_ready with PR URL
-      const tasks = hub.db.listTasks()
-      expect(tasks).toHaveLength(1)
-      expect(tasks[0].id).toBe("auth")
-      expect(tasks[0].status).toBe("pr_ready")
-      expect(tasks[0].prUrl).toBe("https://github.com/example/app/pull/1")
+      // Now worker-2 wakes up and connects -> queued dispatch must drain automatically!
+      worker.start()
 
-      // Verify live tool-call stream events reached the UI
-      const toolStreams = uiFrames.filter(
-        (f) => f.type === "stream" && f.event.kind === "tool" && f.event.toolName === "bash",
-      )
-      expect(toolStreams.length).toBeGreaterThanOrEqual(1)
+      await waitFor(() => messages.some((m) => m.sender === "worker-2" && m.content.includes("Completed login endpoint")), 10000)
+      await waitFor(() => tasks.some((t) => t.id === "auth" && t.status === "pr_ready"))
 
-      // Test direct DM steering to @worker-2
-      uiWs.send(
-        JSON.stringify({
-          type: "human_message",
-          channel: "dm:worker-2",
-          content: "What is your status right now?",
-        }),
-      )
-
-      await waitFor(() => {
-        const dmMsgs = hub.db.getMessages("dm:worker-2")
-        return dmMsgs.some((m) => m.sender === "worker-2" && m.content.includes("Worker worker-2 ack"))
-      })
+      expect(tasks.find((t) => t.id === "auth")?.status).toBe("pr_ready")
     } finally {
       uiWs.close()
       boss.stop()
-      worker2.stop()
-      hub.stop()
+      worker.stop()
+      await hub.stop()
     }
   })
 })

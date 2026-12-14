@@ -6,8 +6,9 @@
  */
 import * as readline from "readline"
 
-const role = process.env.MOCK_ROLE || "worker"
-const name = process.env.MOCK_NAME || "worker-2"
+const argRole = process.argv[2]
+const role = argRole === "boss" ? "boss" : process.env.MOCK_ROLE || "worker"
+const name = argRole || process.env.MOCK_NAME || "worker-2"
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
 
 function send(obj: unknown): void {
