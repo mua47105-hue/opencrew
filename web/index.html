@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCrew — Multi-Sandbox ACP Chatroom</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-2: #1c222b;
+      --border: #2a323d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --boss: #a371f7;
+      --worker: #3fb950;
+      --warn: #d29922;
+      --danger: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+    .sidebar {
+      width: 260px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .brand {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+    .conn-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #21262d;
+      color: var(--muted);
+    }
+    .conn-pill.ok { background: rgba(63, 185, 80, 0.16); color: var(--worker); }
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      padding: 14px 16px 6px;
+    }
+    .nav-list { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; }
+    .nav-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-bottom: 2px;
+      transition: background 0.12s;
+    }
+    .nav-item:hover { background: var(--panel-2); }
+    .nav-item.active { background: rgba(88, 166, 255, 0.14); color: #fff; }
+    .nav-row { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot.idle { background: var(--worker); }
+    .dot.working { background: var(--warn); animation: pulse 1.2s infinite; }
+    .dot.offline { background: #484f58; }
+    .dot.error { background: var(--danger); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .role-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      margin-left: auto;
+      background: #21262d;
+      color: var(--muted);
+    }
+    .role-badge.boss { background: rgba(163, 113, 247, 0.18); color: var(--boss); }
+    .sub-meta {
+      font-size: 11px;
+      color: var(--muted);
+      padding-left: 16px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .topbar {
+      height: 54px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .topbar h2 { margin: 0; font-size: 15px; }
+    .topbar-actions { display: flex; gap: 8px; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #0d1117; border-color: var(--accent); font-weight: 600; }
+    button.danger { color: var(--danger); }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      max-width: 860px;
+    }
+    .msg.human { border-left: 3px solid var(--accent); }
+    .msg.boss { border-left: 3px solid var(--boss); }
+    .msg.worker { border-left: 3px solid var(--worker); }
+    .msg.system { border-left: 3px solid var(--warn); background: rgba(210, 153, 34, 0.08); }
+    .msg-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .sender { font-weight: 700; }
+    .sender.boss { color: var(--boss); }
+    .sender.worker { color: var(--worker); }
+    .sender.human { color: var(--accent); }
+    .ts { color: var(--muted); font-size: 11px; margin-left: auto; }
+    .msg-body {
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg-body code {
+      background: #0d1117;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+    .msg-body pre {
+      background: #0d1117;
+      padding: 10px;
+      border-radius: 6px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+    }
+    .tool-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .tool-pill {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .tool-pill.running { border-color: var(--warn); color: var(--warn); }
+    .composer {
+      padding: 12px 18px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .quick-mentions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .mention-chip {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .mention-chip:hover { color: var(--text); border-color: var(--accent); }
+    .composer-row { display: flex; gap: 10px; }
+    textarea {
+      flex: 1;
+      resize: none;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 14px;
+      min-height: 44px;
+      max-height: 160px;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); }
+    .tasks-panel {
+      width: 290px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .tasks-list { padding: 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    .task-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .task-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .task-status {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      font-weight: 600;
+      background: #21262d;
+      color: var(--muted);
+    }
+    .task-status.in_progress { background: rgba(210, 153, 34, 0.18); color: var(--warn); }
+    .task-status.pr_ready, .task-status.done { background: rgba(63, 185, 80, 0.18); color: var(--worker); }
+    .task-status.blocked { background: rgba(248, 81, 73, 0.18); color: var(--danger); }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      width: 360px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px 10px;
+      font-size: 14px;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      .tasks-panel { display: none; }
+      .sidebar { width: 200px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>OpenCrew</h1>
+      <span id="connPill" class="conn-pill">Offline</span>
+    </div>
+    <div class="section-title">Board</div>
+    <ul class="nav-list" id="boardList" style="flex: 0 0 auto;"></ul>
+    <div class="section-title">Sandboxes</div>
+    <ul class="nav-list" id="agentList"></ul>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="topbar-left">
+        <h2 id="channelTitle">#main-board</h2>
+        <span id="channelSub" class="sub-meta" style="padding:0"></span>
+      </div>
+      <div class="topbar-actions" id="channelActions"></div>
+    </div>
+    <div class="messages" id="messages"></div>
+    <div class="composer">
+      <div class="quick-mentions" id="quickMentions"></div>
+      <div class="composer-row">
+        <textarea id="input" rows="2" placeholder="Message #main-board (tip: tag @boss or @worker-2)..."></textarea>
+        <button class="primary" id="sendBtn">Send</button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="tasks-panel">
+    <div class="brand">
+      <h1>Task Board</h1>
+      <span id="taskCount" class="conn-pill">0</span>
+    </div>
+    <div class="tasks-list" id="tasksList"></div>
+  </aside>
+
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal">
+      <h2 style="margin:0;font-size:17px;">Connect to OpenCrew Hub</h2>
+      <p style="margin:0;font-size:13px;color:var(--muted);">Enter the Access Token printed when you started <code>opencrew hub</code>.</p>
+      <input id="tokenInput" type="password" placeholder="Access Token" />
+      <div id="authErr" style="font-size:12px;color:var(--danger);"></div>
+      <button class="primary" id="authSubmit">Connect</button>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      ws: null,
+      token: localStorage.getItem("opencrew_token") || "",
+      activeChannel: "main-board",
+      agents: [],
+      messagesByChannel: { "main-board": [] },
+      tasks: [],
+      streams: new Map(),
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function formatBody(text) {
+      let s = esc(text);
+      s = s.replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>");
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      s = s.replace(/@([a-zA-Z0-9_-]+)/g, '<strong style="color:var(--accent)">@$1</strong>');
+      return s;
+    }
+
+    function connect() {
+      if (!state.token) {
+        $("authModal").classList.remove("hidden");
+        return;
+      }
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+      state.ws = ws;
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "ui_auth", token: state.token }));
+      };
+
+      ws.onmessage = (ev) => {
+        const frame = JSON.parse(ev.data);
+        if (frame.type === "error") {
+          if (frame.message.toLowerCase().includes("token")) {
+            localStorage.removeItem("opencrew_token");
+            state.token = "";
+            $("authErr").textContent = frame.message;
+            $("authModal").classList.remove("hidden");
+          }
+          return;
+        }
+        if (frame.type === "snapshot") {
+          $("authModal").classList.add("hidden");
+          $("connPill").textContent = "Live";
+          $("connPill").classList.add("ok");
+          state.agents = frame.agents || [];
+          state.messagesByChannel = frame.messagesByChannel || { "main-board": [] };
+          state.tasks = frame.tasks || [];
+          renderAll();
+          return;
+        }
+        if (frame.type === "agents") {
+          state.agents = frame.agents || [];
+          renderSidebar();
+          renderQuickMentions();
+          return;
+        }
+        if (frame.type === "tasks") {
+          state.tasks = frame.tasks || [];
+          renderTasks();
+          return;
+        }
+        if (frame.type === "message") {
+          const m = frame.message;
+          if (!state.messagesByChannel[m.channel]) state.messagesByChannel[m.channel] = [];
+          state.messagesByChannel[m.channel].push(m);
+          // Clear matching stream for this agent+channel
+          for (const [key, val] of state.streams.entries()) {
+            if (val.channel === m.channel && val.agent === m.sender) state.streams.delete(key);
+          }
+          if (m.channel === state.activeChannel) renderMessages();
+          return;
+        }
+        if (frame.type === "stream") {
+          const e = frame.event;
+          if (e.kind === "start") {
+            state.streams.set(e.streamId, { channel: e.channel, agent: e.agent, text: "", tools: [] });
+          } else if (e.kind === "chunk") {
+            const cur = state.streams.get(e.streamId) || { channel: e.channel, agent: e.agent, text: "", tools: [] };
+            cur.text += e.text || "";
+            state.streams.set(e.streamId, cur);
+          } else if (e.kind === "tool") {
+            const cur = state.streams.get(e.streamId) || { channel: e.channel, agent: e.agent, text: "", tools: [] };
+            cur.tools.push({ name: e.toolName, status: e.toolStatus, detail: e.toolDetail });
+            if (cur.tools.length > 8) cur.tools.shift();
+            state.streams.set(e.streamId, cur);
+          } else if (e.kind === "end" || e.kind === "error") {
+            state.streams.delete(e.streamId);
+          }
+          if (e.channel === state.activeChannel) renderMessages();
+        }
+      };
+
+      ws.onclose = () => {
+        $("connPill").textContent = "Offline";
+        $("connPill").classList.remove("ok");
+        if (state.token) setTimeout(connect, 2000);
+      };
+    }
+
+    function sendControl(agent, action) {
+      if (!state.ws || state.ws.readyState !== 1) return;
+      state.ws.send(JSON.stringify({ type: "agent_control", agent, action, channel: state.activeChannel }));
+    }
+
+    function selectChannel(ch) {
+      state.activeChannel = ch;
+      if (!state.messagesByChannel[ch]) state.messagesByChannel[ch] = [];
+      renderAll();
+    }
+
+    function renderSidebar() {
+      $("boardList").innerHTML = `
+        <li class="nav-item ${state.activeChannel === "main-board" ? "active" : ""}" onclick="selectChannel('main-board')">
+          <div class="nav-row"># main-board</div>
+          <div class="sub-meta">Shared crew channel</div>
+        </li>
+      `;
+
+      $("agentList").innerHTML = state.agents.length === 0
+        ? `<li class="sub-meta" style="padding:10px 8px;">No sandboxes connected yet</li>`
+        : state.agents.map((a) => {
+            const ch = `dm:${a.name}`;
+            const sub = a.activeTool ? `⚙ ${a.activeTool}` : (a.branch ? `⎇ ${a.branch}` : a.host || a.status);
+            return `
+              <li class="nav-item ${state.activeChannel === ch ? "active" : ""}" onclick="selectChannel('${esc(ch)}')">
+                <div class="nav-row">
+                  <span class="dot ${esc(a.status)}"></span>
+                  <span>@${esc(a.name)}</span>
+                  <span class="role-badge ${esc(a.role)}">${esc(a.role)}</span>
+                </div>
+                <div class="sub-meta">${esc(sub)}</div>
+              </li>
+            `;
+          }).join("");
+    }
+
+    function renderTopbar() {
+      if (state.activeChannel === "main-board") {
+        $("channelTitle").textContent = "#main-board";
+        $("channelSub").textContent = "Tag @boss or any worker to dispatch parallel work";
+        $("channelActions").innerHTML = "";
+      } else {
+        const name = state.activeChannel.slice(3);
+        const agent = state.agents.find((a) => a.name === name);
+        $("channelTitle").textContent = `@${name}`;
+        $("channelSub").textContent = agent ? `${agent.status} · ${agent.cwd || ""}` : "";
+        $("channelActions").innerHTML = `
+          <button onclick="sendControl('${esc(name)}', 'cancel')" class="danger">Cancel Turn</button>
+          <button onclick="sendControl('${esc(name)}', 'reset')">Reset Session</button>
+        `;
+      }
+    }
+
+    function renderQuickMentions() {
+      const chips = state.agents
+        .filter((a) => a.status !== "offline")
+        .map((a) => `<span class="mention-chip" onclick="insertMention('@${esc(a.name)} ')">@${esc(a.name)}</span>`)
+        .join("");
+      $("quickMentions").innerHTML = state.activeChannel === "main-board" ? chips : "";
+    }
+
+    function insertMention(txt) {
+      const el = $("input");
+      el.value = el.value ? `${el.value} ${txt}` : txt;
+      el.focus();
+    }
+
+    function renderMessages() {
+      const list = state.messagesByChannel[state.activeChannel] || [];
+      let html = list.map((m) => `
+        <div class="msg ${esc(m.senderType)}">
+          <div class="msg-head">
+            <span class="sender ${esc(m.senderType)}">${m.senderType === "human" ? "You (Captain)" : "@" + esc(m.sender)}</span>
+            <span class="ts">${new Date(m.createdAt).toLocaleTimeString()}</span>
+          </div>
+          <div class="msg-body">${formatBody(m.content)}</div>
+        </div>
+      `).join("");
+
+      for (const s of state.streams.values()) {
+        if (s.channel !== state.activeChannel) continue;
+        const tools = s.tools.map((t) =>
+          `<span class="tool-pill ${t.status === "running" ? "running" : ""}">${esc(t.name)}${t.detail ? ": " + esc(t.detail) : ""}</span>`
+        ).join("");
+        html += `
+          <div class="msg worker" style="opacity:0.92;">
+            <div class="msg-head">
+              <span class="sender worker">@${esc(s.agent)}</span>
+              <span class="ts">streaming…</span>
+            </div>
+            <div class="msg-body">${s.text ? formatBody(s.text) : '<span style="color:var(--muted)">Working…</span>'}</div>
+            ${tools ? `<div class="tool-pills">${tools}</div>` : ""}
+          </div>
+        `;
+      }
+
+      const box = $("messages");
+      box.innerHTML = html || `<div class="sub-meta" style="padding:20px;">No messages yet. Start by messaging @boss in #main-board!</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderTasks() {
+      $("taskCount").textContent = String(state.tasks.length);
+      $("tasksList").innerHTML = state.tasks.length === 0
+        ? `<div class="sub-meta">Tasks emitted by @boss and workers appear here automatically.</div>`
+        : state.tasks.map((t) => `
+            <div class="task-card">
+              <div class="task-top">
+                <strong>${esc(t.title)}</strong>
+                <span class="task-status ${esc(t.status)}">${esc(t.status)}</span>
+              </div>
+              <div class="sub-meta" style="padding:0;">@${esc(t.assignee || "unassigned")} ${t.branch ? "· ⎇ " + esc(t.branch) : ""}</div>
+              ${t.notes ? `<div style="color:var(--muted);">${esc(t.notes)}</div>` : ""}
+              ${t.prUrl ? `<a href="${esc(t.prUrl)}" target="_blank" style="color:var(--accent);text-decoration:none;">View PR ↗</a>` : ""}
+            </div>
+          `).join("");
+    }
+
+    function renderAll() {
+      renderSidebar();
+      renderTopbar();
+      renderQuickMentions();
+      renderMessages();
+      renderTasks();
+    }
+
+    function sendMessage() {
+      const el = $("input");
+      const content = el.value.trim();
+      if (!content || !state.ws || state.ws.readyState !== 1) return;
+      state.ws.send(JSON.stringify({ type: "human_message", channel: state.activeChannel, content }));
+      el.value = "";
+    }
+
+    $("sendBtn").onclick = sendMessage;
+    $("input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    $("authSubmit").onclick = () => {
+      const t = $("tokenInput").value.trim();
+      if (!t) return;
+      state.token = t;
+      localStorage.setItem("opencrew_token", t);
+      $("authErr").textContent = "";
+      connect();
+    };
+
+    window.selectChannel = selectChannel;
+    window.sendControl = sendControl;
+    window.insertMention = insertMention;
+    connect();
+  </script>
+</body>
+</html>

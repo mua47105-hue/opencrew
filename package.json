@@ -1,0 +1,16 @@
+{
+  "name": "opencrew",
+  "version": "0.1.0",
+  "description": "Self-hosted multi-sandbox ACP chatroom & orchestration hub for OpenCode crews",
+  "type": "module",
+  "bin": {
+    "opencrew": "./src/cli.ts"
+  },
+  "scripts": {
+    "hub": "bun run src/cli.ts hub",
+    "agent": "bun run src/cli.ts agent",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "license": "MIT"
+}
