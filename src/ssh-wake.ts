@@ -135,10 +135,12 @@ tmux new-session -d -s ${shQuote(sessionName)} "export PATH=$HOME/.bun/bin:$HOME
 AUTH_STATE="unknown"
 if command -v opencode >/dev/null 2>&1; then
   AUTH_OUT=$(opencode auth list 2>&1 || true)
-  if echo "$AUTH_OUT" | grep -qiE "0 credentials|no credentials|not logged in"; then
+  if echo "$AUTH_OUT" | grep -qiE "0 credentials|no credentials|not logged in|no authenticated integrations"; then
     AUTH_STATE="needs_login"
-  elif [ -n "$AUTH_OUT" ]; then
+  elif echo "$AUTH_OUT" | grep -qiE "stored|oauth|api|token|key"; then
     AUTH_STATE="ready"
+  elif [ -n "$AUTH_OUT" ]; then
+    AUTH_STATE="needs_login"
   fi
 fi
 BRANCH=$(git -C ${shQuote(workdir)} rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
@@ -181,10 +183,12 @@ export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/usr/local/bun/
 AUTH_STATE="unknown"
 if command -v opencode >/dev/null 2>&1; then
   AUTH_OUT=$(opencode auth list 2>&1 || true)
-  if echo "$AUTH_OUT" | grep -qiE "0 credentials|no credentials|not logged in"; then
+  if echo "$AUTH_OUT" | grep -qiE "0 credentials|no credentials|not logged in|no authenticated integrations"; then
     AUTH_STATE="needs_login"
-  elif [ -n "$AUTH_OUT" ]; then
+  elif echo "$AUTH_OUT" | grep -qiE "stored|oauth|api|token|key"; then
     AUTH_STATE="ready"
+  elif [ -n "$AUTH_OUT" ]; then
+    AUTH_STATE="needs_login"
   fi
 fi
 BRANCH=$(git -C ${shQuote(workdir)} rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")

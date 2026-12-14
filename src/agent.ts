@@ -40,18 +40,21 @@ function detectGitBranch(cwd: string): string {
 
 function detectOpencodeAuth(acpCommand?: string): AuthStatus {
   if (acpCommand && acpCommand !== "opencode") return "ready"
+  const classify = (text: string): AuthStatus => {
+    if (/0 credentials|no credentials|not logged in|no authenticated integrations/i.test(text)) return "needs_login"
+    if (/stored|oauth|api|token|key/i.test(text)) return "ready"
+    return text.trim().length > 0 ? "needs_login" : "unknown"
+  }
   try {
     const bin = findOpencodeBinary()
     const out = execSync(`"${bin}" auth list`, {
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 5000,
     }).toString("utf8")
-    if (/0 credentials|no credentials|not logged in/i.test(out)) return "needs_login"
-    return out.trim().length > 0 ? "ready" : "unknown"
+    return classify(out)
   } catch (err: any) {
     const combined = `${err?.stdout || ""}\n${err?.stderr || ""}`
-    if (/0 credentials|no credentials|not logged in/i.test(combined)) return "needs_login"
-    return "unknown"
+    return classify(combined)
   }
 }
 
