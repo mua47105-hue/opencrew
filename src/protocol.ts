@@ -3,6 +3,7 @@ export type AgentStatus = "offline" | "waking" | "idle" | "working" | "error"
 export type AuthStatus = "unknown" | "ready" | "needs_login"
 export type TaskStatus = "queued" | "in_progress" | "pr_ready" | "done" | "blocked"
 export type SshAuthMode = "none" | "key" | "password"
+export type ReasoningEffort = "default" | "low" | "medium" | "high" | "xhigh"
 
 export interface AgentInfo {
   name: string
@@ -14,6 +15,11 @@ export interface AgentInfo {
   activeTool: string | null
   pingMs: number | null
   authStatus: AuthStatus
+  model: string
+  reasoningEffort: ReasoningEffort
+  availableModels: string[]
+  rateLimited: boolean
+  lastError: string | null
   lastSeen: number
 }
 
@@ -92,6 +98,9 @@ export type AgentToHubFrame =
       branch: string
       host: string
       authStatus?: AuthStatus
+      model?: string
+      reasoningEffort?: ReasoningEffort
+      availableModels?: string[]
     }
   | {
       type: "agent_status"
@@ -99,6 +108,11 @@ export type AgentToHubFrame =
       activeTool: string | null
       branch?: string
       authStatus?: AuthStatus
+      model?: string
+      reasoningEffort?: ReasoningEffort
+      availableModels?: string[]
+      rateLimited?: boolean
+      lastError?: string | null
     }
   | {
       type: "agent_stream"
@@ -109,6 +123,12 @@ export type AgentToHubFrame =
       channel: string
       content: string
       hopCount: number
+    }
+  | {
+      type: "agent_error"
+      channel: string
+      code: "rate_limit" | "acp_error"
+      message: string
     }
   | {
       type: "task_upsert"
@@ -137,9 +157,11 @@ export type HubToAgentFrame =
     }
   | {
       type: "control"
-      action: "cancel" | "reset" | "ping"
+      action: "cancel" | "reset" | "ping" | "set_config"
       channel?: string
       ts?: number
+      model?: string
+      reasoningEffort?: ReasoningEffort
     }
   | {
       type: "error"
@@ -208,8 +230,10 @@ export type UiToHubFrame =
   | {
       type: "agent_control"
       agent: string
-      action: "cancel" | "reset" | "ping"
+      action: "cancel" | "reset" | "ping" | "set_config"
       channel?: string
+      model?: string
+      reasoningEffort?: ReasoningEffort
     }
   | {
       type: "stop_all"

@@ -52,7 +52,6 @@ export async function execSshCommand(
     sshArgs.push("-o", "PreferredAuthentications=password,keyboard-interactive")
     args = ["-e", "ssh", ...sshArgs, `${sandbox.sshUser}@${sandbox.sshHost}`, remoteCmd]
   } else {
-    // Instabox default: auth_none / passwordless transport
     sshArgs.push("-o", "BatchMode=yes", "-o", "PreferredAuthentications=none,publickey")
     args = [...sshArgs, `${sandbox.sshUser}@${sandbox.sshHost}`, remoteCmd]
   }
@@ -113,9 +112,11 @@ export async function wakeSandboxViaSsh(opts: {
   const sessionName = `opencrew-${sandbox.name}`
   const workdir = sandbox.workdir || "/data/home/workspace/project"
 
+  // Security hardening (F4): token is written ONLY to chmod-600 .env and sourced inside tmux,
+  // never passed as a --token CLI flag visible in ps aux.
   const script = `
 set -e
-export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/npm/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"
 if ! command -v tmux >/dev/null 2>&1; then
   (sudo apt-get update -qq && sudo apt-get install -y -qq tmux) >/dev/null 2>&1 || true
 fi
@@ -129,9 +130,11 @@ if [ ! -d ${shQuote(workdir)}/.git ]; then
   git -C ${shQuote(workdir)} init -q -b main || true
 fi
 umask 077
-printf 'OPENCREW_TOKEN=%s\nOPENCREW_HUB=%s\n' ${shQuote(token)} ${shQuote(hubUrl)} > "$HOME/opencrew/.env"
+printf 'OPENCREW_TOKEN=%s\nOPENCREW_HUB=%s\nOPENCREW_NAME=%s\nOPENCREW_ROLE=%s\nOPENCREW_CWD=%s\n' \
+  ${shQuote(token)} ${shQuote(hubUrl)} ${shQuote(sandbox.name)} ${shQuote(sandbox.role)} ${shQuote(workdir)} > "$HOME/opencrew/.env"
+chmod 600 "$HOME/opencrew/.env"
 tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true
-tmux new-session -d -s ${shQuote(sessionName)} "export PATH=$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/usr/local/bun/bin:/usr/local/bin:\$PATH; cd $HOME/opencrew && bun run agent -- --name ${sandbox.name} --role ${sandbox.role} --hub ${shQuote(hubUrl)} --token ${shQuote(token)} --cwd ${shQuote(workdir)}"
+tmux new-session -d -s ${shQuote(sessionName)} 'export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/npm/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"; cd "$HOME/opencrew" && set -a && . ./.env && set +a && exec bun run agent'
 AUTH_STATE="unknown"
 if command -v opencode >/dev/null 2>&1; then
   AUTH_OUT=$(opencode auth list 2>&1 || true)
@@ -167,7 +170,7 @@ export async function stopSandboxViaSsh(
   const res = await execSshCommand(
     sandbox,
     masterKey,
-    `tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true; tmux kill-session -t opencrew-worker 2>/dev/null || true; echo STOPPED`,
+    `tmux kill-session -t ${shQuote(sessionName)} 2>/dev/null || true; tmux kill-session -t opencrew-worker 2>/dev/null || true; tmux kill-session -t opencrew-hub 2>/dev/null || true; tmux kill-session -t opencrew-tunnel 2>/dev/null || true; echo STOPPED`,
     20000,
   )
   return { ok: res.code === 0, output: `${res.stdout} ${res.stderr}`.trim() }
@@ -179,7 +182,7 @@ export async function probeSandboxViaSsh(
 ): Promise<{ ok: boolean; authStatus: AuthStatus; branch: string; dirtyCount: number; output: string }> {
   const workdir = sandbox.workdir || "/data/home/workspace/project"
   const script = `
-export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.local/bin:/opt/npm/bin:/usr/local/bun/bin:/usr/local/bin:$PATH"
 AUTH_STATE="unknown"
 if command -v opencode >/dev/null 2>&1; then
   AUTH_OUT=$(opencode auth list 2>&1 || true)

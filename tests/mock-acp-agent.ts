@@ -42,7 +42,7 @@ rl.on("line", (line) => {
     return
   }
 
-  if (msg.method === "session/close") {
+  if (msg.method === "session/close" || msg.method === "session/set_model" || msg.method === "session/set_config_option") {
     send({ jsonrpc: "2.0", id: msg.id, result: { ok: true } })
     return
   }

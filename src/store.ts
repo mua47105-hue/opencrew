@@ -6,6 +6,7 @@ import type {
   AgentRole,
   AgentStatus,
   AuthStatus,
+  ReasoningEffort,
   ChatMessage,
   CrewTask,
   SandboxConfig,
@@ -45,8 +46,9 @@ export interface CrewStore {
     name: string,
     status: AgentStatus,
     activeTool: string | null,
-    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus },
+    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus; model?: string; reasoningEffort?: ReasoningEffort; availableModels?: string[]; rateLimited?: boolean; lastError?: string | null },
   ): Promise<void>
+  setAgentConfig(name: string, model: string, reasoningEffort: ReasoningEffort): Promise<void>
   markAllAgentsOffline(): Promise<void>
   listAgents(): Promise<AgentInfo[]>
 
@@ -116,6 +118,11 @@ export class SqliteStore implements CrewStore {
         active_tool TEXT,
         ping_ms INTEGER,
         auth_status TEXT NOT NULL DEFAULT 'unknown',
+        model TEXT NOT NULL DEFAULT '',
+        reasoning_effort TEXT NOT NULL DEFAULT 'default',
+        available_models TEXT NOT NULL DEFAULT '[]',
+        rate_limited INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
         last_seen INTEGER NOT NULL
       );
 
@@ -169,6 +176,16 @@ export class SqliteStore implements CrewStore {
         updated_at INTEGER NOT NULL
       );
     `)
+    const sqliteMigrations = [
+      "ALTER TABLE agents ADD COLUMN model TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE agents ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT 'default'",
+      "ALTER TABLE agents ADD COLUMN available_models TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE agents ADD COLUMN rate_limited INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE agents ADD COLUMN last_error TEXT",
+    ]
+    for (const stmt of sqliteMigrations) {
+      try { this.db.exec(stmt) } catch {}
+    }
   }
 
   async close(): Promise<void> {
@@ -238,10 +255,11 @@ export class SqliteStore implements CrewStore {
   }
 
   async upsertAgent(agent: AgentInfo): Promise<void> {
+    const modelsJson = JSON.stringify(agent.availableModels ?? [])
     this.db
       .prepare(`
-        INSERT INTO agents (name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, last_seen)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO agents (name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, model, reasoning_effort, available_models, rate_limited, last_error, last_seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET
           role = excluded.role,
           status = excluded.status,
@@ -251,6 +269,11 @@ export class SqliteStore implements CrewStore {
           active_tool = excluded.active_tool,
           ping_ms = excluded.ping_ms,
           auth_status = CASE WHEN excluded.auth_status = 'unknown' THEN agents.auth_status ELSE excluded.auth_status END,
+          model = CASE WHEN excluded.model = '' THEN agents.model ELSE excluded.model END,
+          reasoning_effort = CASE WHEN excluded.reasoning_effort = 'default' THEN agents.reasoning_effort ELSE excluded.reasoning_effort END,
+          available_models = CASE WHEN excluded.available_models = '[]' THEN agents.available_models ELSE excluded.available_models END,
+          rate_limited = excluded.rate_limited,
+          last_error = excluded.last_error,
           last_seen = excluded.last_seen
       `)
       .run(
@@ -263,30 +286,40 @@ export class SqliteStore implements CrewStore {
         agent.activeTool,
         agent.pingMs,
         agent.authStatus,
+        agent.model ?? "",
+        agent.reasoningEffort ?? "default",
+        modelsJson,
+        agent.rateLimited ? 1 : 0,
+        agent.lastError ?? null,
         agent.lastSeen,
       )
+  }
+
+  async setAgentConfig(name: string, model: string, reasoningEffort: ReasoningEffort): Promise<void> {
+    this.db
+      .prepare(`UPDATE agents SET model = ?, reasoning_effort = ? WHERE name = ?`)
+      .run(model, reasoningEffort, name)
   }
 
   async setAgentStatus(
     name: string,
     status: AgentStatus,
     activeTool: string | null,
-    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus },
+    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus; model?: string; reasoningEffort?: ReasoningEffort; availableModels?: string[]; rateLimited?: boolean; lastError?: string | null },
   ): Promise<void> {
     const fields = ["status = ?", "active_tool = ?", "last_seen = ?"]
     const vals: any[] = [status, activeTool, Date.now()]
-    if (extra?.branch !== undefined) {
-      fields.push("branch = ?")
-      vals.push(extra.branch)
+    if (extra?.branch !== undefined) { fields.push("branch = ?"); vals.push(extra.branch) }
+    if (extra?.pingMs !== undefined) { fields.push("ping_ms = ?"); vals.push(extra.pingMs) }
+    if (extra?.authStatus !== undefined) { fields.push("auth_status = ?"); vals.push(extra.authStatus) }
+    if (extra?.model !== undefined) { fields.push("model = ?"); vals.push(extra.model) }
+    if (extra?.reasoningEffort !== undefined) { fields.push("reasoning_effort = ?"); vals.push(extra.reasoningEffort) }
+    if (extra?.availableModels !== undefined && extra.availableModels.length > 0) {
+      fields.push("available_models = ?")
+      vals.push(JSON.stringify(extra.availableModels))
     }
-    if (extra?.pingMs !== undefined) {
-      fields.push("ping_ms = ?")
-      vals.push(extra.pingMs)
-    }
-    if (extra?.authStatus !== undefined) {
-      fields.push("auth_status = ?")
-      vals.push(extra.authStatus)
-    }
+    if (extra?.rateLimited !== undefined) { fields.push("rate_limited = ?"); vals.push(extra.rateLimited ? 1 : 0) }
+    if (extra?.lastError !== undefined) { fields.push("last_error = ?"); vals.push(extra.lastError) }
     vals.push(name)
     this.db.prepare(`UPDATE agents SET ${fields.join(", ")} WHERE name = ?`).run(...vals)
   }
@@ -298,23 +331,32 @@ export class SqliteStore implements CrewStore {
   async listAgents(): Promise<AgentInfo[]> {
     const rows = this.db
       .prepare(`
-        SELECT name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, last_seen
+        SELECT name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, model, reasoning_effort, available_models, rate_limited, last_error, last_seen
         FROM agents
         ORDER BY CASE role WHEN 'boss' THEN 0 ELSE 1 END, name ASC
       `)
       .all() as any[]
-    return rows.map((r) => ({
-      name: r.name,
-      role: r.role as AgentRole,
-      status: r.status as AgentStatus,
-      cwd: r.cwd,
-      branch: r.branch,
-      host: r.host,
-      activeTool: r.active_tool,
-      pingMs: r.ping_ms,
-      authStatus: (r.auth_status || "unknown") as AuthStatus,
-      lastSeen: r.last_seen,
-    }))
+    return rows.map((r) => {
+      let models: string[] = []
+      try { models = JSON.parse(r.available_models || "[]") } catch {}
+      return {
+        name: r.name,
+        role: r.role as AgentRole,
+        status: r.status as AgentStatus,
+        cwd: r.cwd,
+        branch: r.branch,
+        host: r.host,
+        activeTool: r.active_tool,
+        pingMs: r.ping_ms,
+        authStatus: (r.auth_status || "unknown") as AuthStatus,
+        model: r.model || "",
+        reasoningEffort: (r.reasoning_effort || "default") as ReasoningEffort,
+        availableModels: Array.isArray(models) ? models : [],
+        rateLimited: Boolean(r.rate_limited),
+        lastError: r.last_error ?? null,
+        lastSeen: r.last_seen,
+      }
+    })
   }
 
   async upsertTask(input: Omit<CrewTask, "updatedAt">): Promise<CrewTask> {
@@ -586,8 +628,18 @@ export class PostgresStore implements CrewStore {
         active_tool TEXT,
         ping_ms INTEGER,
         auth_status TEXT NOT NULL DEFAULT 'unknown',
+        model TEXT NOT NULL DEFAULT '',
+        reasoning_effort TEXT NOT NULL DEFAULT 'default',
+        available_models TEXT NOT NULL DEFAULT '[]',
+        rate_limited BOOLEAN NOT NULL DEFAULT FALSE,
+        last_error TEXT,
         last_seen BIGINT NOT NULL
       );
+      ALTER TABLE agents ADD COLUMN IF NOT EXISTS model TEXT NOT NULL DEFAULT '';
+      ALTER TABLE agents ADD COLUMN IF NOT EXISTS reasoning_effort TEXT NOT NULL DEFAULT 'default';
+      ALTER TABLE agents ADD COLUMN IF NOT EXISTS available_models TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE agents ADD COLUMN IF NOT EXISTS rate_limited BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_error TEXT;
 
       CREATE TABLE IF NOT EXISTS tasks (
         id TEXT PRIMARY KEY,
@@ -707,9 +759,10 @@ export class PostgresStore implements CrewStore {
   }
 
   async upsertAgent(agent: AgentInfo): Promise<void> {
+    const modelsJson = JSON.stringify(agent.availableModels ?? [])
     await this.sql`
-      INSERT INTO agents (name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, last_seen)
-      VALUES (${agent.name}, ${agent.role}, ${agent.status}, ${agent.cwd}, ${agent.branch}, ${agent.host}, ${agent.activeTool}, ${agent.pingMs}, ${agent.authStatus}, ${agent.lastSeen})
+      INSERT INTO agents (name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, model, reasoning_effort, available_models, rate_limited, last_error, last_seen)
+      VALUES (${agent.name}, ${agent.role}, ${agent.status}, ${agent.cwd}, ${agent.branch}, ${agent.host}, ${agent.activeTool}, ${agent.pingMs}, ${agent.authStatus}, ${agent.model ?? ""}, ${agent.reasoningEffort ?? "default"}, ${modelsJson}, ${Boolean(agent.rateLimited)}, ${agent.lastError ?? null}, ${agent.lastSeen})
       ON CONFLICT(name) DO UPDATE SET
         role = EXCLUDED.role,
         status = EXCLUDED.status,
@@ -719,17 +772,27 @@ export class PostgresStore implements CrewStore {
         active_tool = EXCLUDED.active_tool,
         ping_ms = EXCLUDED.ping_ms,
         auth_status = CASE WHEN EXCLUDED.auth_status = 'unknown' THEN agents.auth_status ELSE EXCLUDED.auth_status END,
+        model = CASE WHEN EXCLUDED.model = '' THEN agents.model ELSE EXCLUDED.model END,
+        reasoning_effort = CASE WHEN EXCLUDED.reasoning_effort = 'default' THEN agents.reasoning_effort ELSE EXCLUDED.reasoning_effort END,
+        available_models = CASE WHEN EXCLUDED.available_models = '[]' THEN agents.available_models ELSE EXCLUDED.available_models END,
+        rate_limited = EXCLUDED.rate_limited,
+        last_error = EXCLUDED.last_error,
         last_seen = EXCLUDED.last_seen
     `
+  }
+
+  async setAgentConfig(name: string, model: string, reasoningEffort: ReasoningEffort): Promise<void> {
+    await this.sql`UPDATE agents SET model = ${model}, reasoning_effort = ${reasoningEffort} WHERE name = ${name}`
   }
 
   async setAgentStatus(
     name: string,
     status: AgentStatus,
     activeTool: string | null,
-    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus },
+    extra?: { branch?: string; pingMs?: number | null; authStatus?: AuthStatus; model?: string; reasoningEffort?: ReasoningEffort; availableModels?: string[]; rateLimited?: boolean; lastError?: string | null },
   ): Promise<void> {
     const now = Date.now()
+    const hasModels = extra?.availableModels !== undefined && extra.availableModels.length > 0
     await this.sql`
       UPDATE agents SET
         status = ${status},
@@ -737,7 +800,12 @@ export class PostgresStore implements CrewStore {
         last_seen = ${now},
         branch = COALESCE(${extra?.branch ?? null}, branch),
         ping_ms = CASE WHEN ${extra?.pingMs !== undefined} THEN ${extra?.pingMs ?? null} ELSE ping_ms END,
-        auth_status = COALESCE(${extra?.authStatus ?? null}, auth_status)
+        auth_status = COALESCE(${extra?.authStatus ?? null}, auth_status),
+        model = COALESCE(${extra?.model ?? null}, model),
+        reasoning_effort = COALESCE(${extra?.reasoningEffort ?? null}, reasoning_effort),
+        available_models = CASE WHEN ${hasModels} THEN ${hasModels ? JSON.stringify(extra!.availableModels) : "[]"} ELSE available_models END,
+        rate_limited = CASE WHEN ${extra?.rateLimited !== undefined} THEN ${Boolean(extra?.rateLimited)} ELSE rate_limited END,
+        last_error = CASE WHEN ${extra?.lastError !== undefined} THEN ${extra?.lastError ?? null} ELSE last_error END
       WHERE name = ${name}
     `
   }
@@ -748,22 +816,31 @@ export class PostgresStore implements CrewStore {
 
   async listAgents(): Promise<AgentInfo[]> {
     const rows = await this.sql`
-      SELECT name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, last_seen
+      SELECT name, role, status, cwd, branch, host, active_tool, ping_ms, auth_status, model, reasoning_effort, available_models, rate_limited, last_error, last_seen
       FROM agents
       ORDER BY CASE role WHEN 'boss' THEN 0 ELSE 1 END, name ASC
     `
-    return (rows as any[]).map((r) => ({
-      name: r.name,
-      role: r.role as AgentRole,
-      status: r.status as AgentStatus,
-      cwd: r.cwd,
-      branch: r.branch,
-      host: r.host,
-      activeTool: r.active_tool,
-      pingMs: r.ping_ms === null ? null : Number(r.ping_ms),
-      authStatus: (r.auth_status || "unknown") as AuthStatus,
-      lastSeen: Number(r.last_seen),
-    }))
+    return (rows as any[]).map((r) => {
+      let models: string[] = []
+      try { models = JSON.parse(r.available_models || "[]") } catch {}
+      return {
+        name: r.name,
+        role: r.role as AgentRole,
+        status: r.status as AgentStatus,
+        cwd: r.cwd,
+        branch: r.branch,
+        host: r.host,
+        activeTool: r.active_tool,
+        pingMs: r.ping_ms === null ? null : Number(r.ping_ms),
+        authStatus: (r.auth_status || "unknown") as AuthStatus,
+        model: r.model || "",
+        reasoningEffort: (r.reasoning_effort || "default") as ReasoningEffort,
+        availableModels: Array.isArray(models) ? models : [],
+        rateLimited: Boolean(r.rate_limited),
+        lastError: r.last_error ?? null,
+        lastSeen: Number(r.last_seen),
+      }
+    })
   }
 
   async upsertTask(input: Omit<CrewTask, "updatedAt">): Promise<CrewTask> {

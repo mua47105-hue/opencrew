@@ -223,4 +223,95 @@ describe("OpenCrew v2 E2E", () => {
       await hub.stop()
     }
   })
+
+  test("Model & Reasoning Controls, masked agent-command, and P0 cold-wake after /stop", async () => {
+    const token = "v21-test-token"
+    const hub = new CrewHub({
+      port: 0,
+      host: "127.0.0.1",
+      token,
+      password: "v21-password",
+      masterKey: "d".repeat(64),
+      dbPath: ":memory:",
+    })
+    const info = await hub.start()
+    const base = `http://127.0.0.1:${info.port}`
+    const wsUrl = `ws://127.0.0.1:${info.port}/ws`
+
+    const worker = new CrewAgentDaemon({
+      name: "worker-4",
+      role: "worker",
+      hubUrl: base,
+      token,
+      cwd: process.cwd(),
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_AGENT, "worker-4"],
+    })
+
+    const messages: ChatMessage[] = []
+    let agents: any[] = []
+    const uiWs = new WebSocket(wsUrl)
+    uiWs.addEventListener("open", () => uiWs.send(JSON.stringify({ type: "ui_auth", password: "v21-password" })))
+    uiWs.addEventListener("message", (ev) => {
+      const frame = JSON.parse(String(ev.data)) as HubToUiFrame
+      if (frame.type === "snapshot") agents = frame.agents
+      if (frame.type === "agents") agents = frame.agents
+      if (frame.type === "message") messages.push(frame.message)
+    })
+
+    try {
+      // F5: agent-command must NOT expose raw token
+      const cmdRes = await (await fetch(`${base}/api/agent-command`, {
+        headers: { authorization: `Bearer ${token}` },
+      })).json() as any
+      expect(JSON.stringify(cmdRes)).not.toContain(token)
+
+      // Register sandbox & connect worker-4
+      await fetch(`${base}/api/sandboxes`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: "worker-4",
+          role: "worker",
+          sshHost: "127.0.0.1",
+          sshPort: 1,
+          sshUser: "root",
+          authMode: "none",
+          autoWake: true,
+        }),
+      })
+
+      worker.start()
+      await waitFor(() => agents.some((a) => a.name === "worker-4" && a.status === "idle"))
+
+      // Set Model & Reasoning Effort
+      const cfgRes = await fetch(`${base}/api/agents/worker-4/config`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ model: "anthropic/claude-sonnet-4-5", reasoningEffort: "high" }),
+      })
+      expect(cfgRes.status).toBe(200)
+      await waitFor(() => agents.some((a) => a.name === "worker-4" && a.model === "anthropic/claude-sonnet-4-5" && a.reasoningEffort === "high"))
+
+      // F1 (P0): Call /stop -> must purge socket immediately even before SSH returns
+      worker.stop()
+      await fetch(`${base}/api/sandboxes/worker-4/stop`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      })
+      await waitFor(() => agents.some((a) => a.name === "worker-4" && a.status === "offline"))
+
+      // Send DM while offline -> MUST fire asleep notice and enqueue pending dispatch!
+      uiWs.send(JSON.stringify({ type: "human_message", channel: "dm:worker-4", content: "Cold wake check" }))
+      await waitFor(() => messages.some((m) => m.sender === "system" && m.content.includes("@worker-4 is asleep")))
+
+      // Reconnect worker-4 -> queued DM must drain and reply!
+      worker.start()
+      await waitFor(() => messages.some((m) => m.sender === "worker-4" && m.content.includes("Cold wake check")), 8000)
+    } finally {
+      uiWs.close()
+      worker.stop()
+      await hub.stop()
+    }
+  })
 })

@@ -1,9 +1,38 @@
 #!/usr/bin/env bun
 import { randomBytes } from "crypto"
-import { resolve } from "path"
+import { existsSync, readFileSync } from "fs"
+import { join, resolve } from "path"
 import { CrewAgentDaemon } from "./agent"
 import { CrewHub } from "./hub"
 import type { AgentRole } from "./protocol"
+
+function loadDotEnv(): void {
+  const candidates = [join(import.meta.dir, "..", ".env"), resolve(".env")]
+  for (const file of candidates) {
+    if (!existsSync(file)) continue
+    try {
+      const text = readFileSync(file, "utf8")
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim()
+        if (!line || line.startsWith("#")) continue
+        const eq = line.indexOf("=")
+        if (eq === -1) continue
+        const key = line.slice(0, eq).trim()
+        let val = line.slice(eq + 1).trim()
+        if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith('"') && val.endsWith('"'))) {
+          val = val.slice(1, -1)
+        }
+        if (key && !(key in process.env)) {
+          process.env[key] = val
+        }
+      }
+    } catch {
+      // Ignore unreadable .env
+    }
+  }
+}
+
+loadDotEnv()
 
 function parseFlags(argv: string[]): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {}
@@ -23,26 +52,12 @@ function parseFlags(argv: string[]): Record<string, string | boolean> {
 }
 
 function printHelp(): void {
-  console.log(`OpenCrew v2 — Render-hosted multi-sandbox ACP control plane for OpenCode crews
+  console.log(`OpenCrew v2.1 — Render-hosted multi-sandbox ACP control plane for OpenCode crews
 
 Usage:
   bun run hub   [--port 3100] [--host 0.0.0.0] [--token <secret>] [--password <pass>] [--db ./data/crew.db] [--max-hops 6]
-  bun run agent --name <name> --role <boss|worker> --hub <ws-or-http-url> --token <secret> [--cwd <dir>] [--safe-mode]
-
-Environment variables (Hub):
-  PORT                 HTTP port (Render sets this automatically; default 3100)
-  OPENCREW_PASSWORD    Human login password for Web UI (defaults to OPENCREW_TOKEN)
-  OPENCREW_TOKEN       Shared Bearer token for agents & API curl calls
-  OPENCREW_MASTER_KEY  AES-256-GCM master encryption key for Secrets & SSH Vault
-  DATABASE_URL         Postgres connection string (optional; uses local SQLite if unset)
-  OPENCREW_PUBLIC_URL  External HTTPS URL (auto-detects RENDER_EXTERNAL_URL)
-
-Environment variables (Agent):
-  OPENCREW_NAME        Agent name (boss, worker-2, worker-3, worker-4)
-  OPENCREW_ROLE        boss | worker
-  OPENCREW_HUB         Hub HTTPS or WSS URL
-  OPENCREW_TOKEN       Shared Bearer token
-  OPENCODE_PATH        Optional absolute path to opencode binary
+  bun run agent [--name <name>] [--role <boss|worker>] [--hub <url>] [--cwd <dir>] [--safe-mode]
+                (reads OPENCREW_TOKEN / OPENCREW_HUB / OPENCREW_NAME / OPENCREW_ROLE / OPENCREW_CWD from .env automatically)
 `)
 }
 
@@ -78,10 +93,7 @@ if (cmd === "hub") {
   })
 
   const info = await hub.start()
-  console.log(`\nOpenCrew v2 Hub running at ${info.url} (storage=${info.dbKind})`)
-  if (!process.env.OPENCREW_TOKEN) {
-    console.log(`Generated Agent Token: ${token}`)
-  }
+  console.log(`\nOpenCrew v2.1 Hub running at ${info.url} (storage=${info.dbKind})`)
 
   const shutdown = async () => {
     await hub.stop()
@@ -100,7 +112,7 @@ if (cmd === "hub") {
   const autoApprove = !flags["safe-mode"]
 
   if (!name || !token) {
-    console.error("Error: --name and --token (or OPENCREW_NAME / OPENCREW_TOKEN) are required.")
+    console.error("Error: OPENCREW_NAME and OPENCREW_TOKEN (via .env or flags) are required.")
     process.exit(1)
   }
   if (role !== "boss" && role !== "worker") {

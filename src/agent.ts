@@ -11,6 +11,7 @@ import type {
   ChatMessage,
   CrewTask,
   HubToAgentFrame,
+  ReasoningEffort,
   SharedFileMeta,
 } from "./protocol"
 
@@ -23,6 +24,8 @@ export interface AgentDaemonOptions {
   acpCommand?: string
   acpArgs?: string[]
   autoApprove?: boolean
+  model?: string
+  reasoningEffort?: ReasoningEffort
 }
 
 function detectGitBranch(cwd: string): string {
@@ -58,6 +61,28 @@ function detectOpencodeAuth(acpCommand?: string): AuthStatus {
   }
 }
 
+function detectAvailableModels(acpCommand?: string): string[] {
+  if (acpCommand && acpCommand !== "opencode") return ["mock/default"]
+  try {
+    const bin = findOpencodeBinary()
+    const out = execSync(`"${bin}" models`, {
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 6000,
+    }).toString("utf8")
+    const found = out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => /^[a-z0-9._-]+\/[a-z0-9._:/-]+$/i.test(l))
+    return Array.from(new Set(found)).slice(0, 60)
+  } catch {
+    return []
+  }
+}
+
+function isRateLimitError(msg: string): boolean {
+  return /free usage limit|rate.?limit|quota exceeded|too many requests|\b429\b|-32603/i.test(msg)
+}
+
 function loadRolePrompt(role: AgentRole, name: string): string {
   const file = join(import.meta.dir, "..", "prompts", role === "boss" ? "boss.md" : "worker.md")
   try {
@@ -79,6 +104,9 @@ export class CrewAgentDaemon {
   private currentChannel: string | null = null
   private rolePrompt: string
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
+  private currentModel: string
+  private currentReasoning: ReasoningEffort
+  private availableModels: string[] = []
 
   constructor(opts: AgentDaemonOptions) {
     this.opts = {
@@ -86,10 +114,13 @@ export class CrewAgentDaemon {
       name: opts.name.trim().toLowerCase(),
     }
     this.rolePrompt = loadRolePrompt(this.opts.role, this.opts.name)
+    this.currentModel = opts.model ?? process.env.OPENCODE_MODEL ?? ""
+    this.currentReasoning = opts.reasoningEffort ?? "default"
   }
 
   start(): void {
     this.stopped = false
+    this.availableModels = detectAvailableModels(this.opts.acpCommand)
     this.connectWs()
 
     // While actively working, ping Render /api/health every 4 minutes so free-tier hub never sleeps mid-task
@@ -155,6 +186,9 @@ export class CrewAgentDaemon {
         branch: detectGitBranch(this.opts.cwd),
         host: hostname(),
         authStatus,
+        model: this.currentModel,
+        reasoningEffort: this.currentReasoning,
+        availableModels: this.availableModels,
       })
     })
 
@@ -185,12 +219,37 @@ export class CrewAgentDaemon {
     }
   }
 
+  private async applyRuntimeConfig(model?: string, reasoningEffort?: ReasoningEffort): Promise<void> {
+    if (model !== undefined) this.currentModel = model.trim()
+    if (reasoningEffort !== undefined) this.currentReasoning = reasoningEffort
+
+    for (const client of this.clientsByChannel.values()) {
+      if (this.currentModel) {
+        await client.setModel(this.currentModel)
+      }
+      if (this.currentReasoning) {
+        await client.setReasoningEffort(this.currentReasoning)
+      }
+    }
+
+    this.send({
+      type: "agent_status",
+      status: this.busy ? "working" : "idle",
+      activeTool: this.busy ? "running" : null,
+      model: this.currentModel,
+      reasoningEffort: this.currentReasoning,
+      availableModels: this.availableModels,
+    })
+  }
+
   private handleHubFrame(frame: HubToAgentFrame): void {
     switch (frame.type) {
       case "registered": {
         console.log(
-          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, branch=${frame.agent.branch || "none"}, auth=${frame.agent.authStatus})`,
+          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, branch=${frame.agent.branch || "none"}, auth=${frame.agent.authStatus}, model=${frame.agent.model || "default"})`,
         )
+        if (frame.agent.model) this.currentModel = frame.agent.model
+        if (frame.agent.reasoningEffort) this.currentReasoning = frame.agent.reasoningEffort
         break
       }
       case "error": {
@@ -200,6 +259,10 @@ export class CrewAgentDaemon {
       case "control": {
         if (frame.action === "ping") {
           this.send({ type: "pong", ts: frame.ts ?? Date.now() })
+          return
+        }
+        if (frame.action === "set_config") {
+          void this.applyRuntimeConfig(frame.model, frame.reasoningEffort)
           return
         }
         if (frame.action === "cancel") {
@@ -236,16 +299,23 @@ export class CrewAgentDaemon {
     let client = this.clientsByChannel.get(channel)
     if (!client) {
       const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
+      const acpArgs = this.opts.acpArgs
+        ? [...this.opts.acpArgs]
+        : this.currentModel
+          ? ["acp", "--model", this.currentModel]
+          : ["acp"]
       client = new ACPClient({
         cwd: this.opts.cwd,
         command: this.opts.acpCommand,
-        args: this.opts.acpArgs,
+        args: acpArgs,
         autoApprove: this.opts.autoApprove ?? true,
         env: {
           ...process.env,
           OPENCREW_HUB: httpHub,
           OPENCREW_TOKEN: this.opts.token,
           OPENCREW_AGENT: this.opts.name,
+          ...(this.currentModel ? { OPENCODE_MODEL: this.currentModel } : {}),
+          ...(this.currentReasoning !== "default" ? { OPENCODE_REASONING_EFFORT: this.currentReasoning } : {}),
         },
       })
       client.on("close", () => {
@@ -266,8 +336,19 @@ export class CrewAgentDaemon {
       parts.push(`Workspace directory: ${this.opts.cwd}\nHub URL: ${httpHub} (env vars OPENCREW_HUB and OPENCREW_TOKEN are set for Shared File Vault curl access)`)
     }
 
+    if (this.currentReasoning && this.currentReasoning !== "default") {
+      const guidance: Record<ReasoningEffort, string> = {
+        default: "",
+        low: "Reasoning effort: LOW — be concise, direct, and fast; skip long deliberation.",
+        medium: "Reasoning effort: MEDIUM — balance speed and verification.",
+        high: "Reasoning effort: HIGH — think step-by-step, verify edge cases, and run tests before concluding.",
+        xhigh: "Reasoning effort: MAX — perform deep architectural & edge-case analysis, double-check every assumption, and run exhaustive verification.",
+      }
+      parts.push(`[Runtime Control] ${guidance[this.currentReasoning]}`)
+    }
+
     const roster = frame.agents
-      .map((a: AgentInfo) => `- @${a.name} (${a.role}, status=${a.status}, branch=${a.branch || "none"})`)
+      .map((a: AgentInfo) => `- @${a.name} (${a.role}, status=${a.status}${a.rateLimited ? ", RATE_LIMITED" : ""}, model=${a.model || "default"}, branch=${a.branch || "none"})`)
       .join("\n")
     parts.push(`Connected fleet:\n${roster}`)
 
@@ -315,6 +396,8 @@ export class CrewAgentDaemon {
       status: "working",
       activeTool: "thinking",
       branch: detectGitBranch(this.opts.cwd),
+      model: this.currentModel,
+      reasoningEffort: this.currentReasoning,
     })
     this.send({
       type: "agent_stream",
@@ -354,9 +437,16 @@ export class CrewAgentDaemon {
     client.on("tool", onTool)
 
     try {
+      if (this.currentModel) await client.setModel(this.currentModel)
+      if (this.currentReasoning !== "default") await client.setReasoningEffort(this.currentReasoning)
+
       const promptText = this.buildPrompt(next)
       const reply = await client.prompt(promptText)
       this.primedChannels.add(next.channel)
+
+      if (client.availableModels.length > 0) {
+        this.availableModels = Array.from(new Set([...client.availableModels, ...this.availableModels])).slice(0, 60)
+      }
 
       this.send({
         type: "agent_stream",
@@ -377,24 +467,33 @@ export class CrewAgentDaemon {
         status: "idle",
         activeTool: null,
         branch: detectGitBranch(this.opts.cwd),
+        availableModels: this.availableModels,
+        rateLimited: false,
+        lastError: null,
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      const rateLimited = isRateLimitError(msg)
+
       this.send({
         type: "agent_stream",
         event: { channel: next.channel, agent: this.opts.name, streamId, kind: "error", text: msg },
       })
+      // Emit structured agent_error so Hub deduplicates storms and posts as system notice (not chatter-triggering agent_message)
       this.send({
-        type: "agent_message",
+        type: "agent_error",
         channel: next.channel,
-        content: `Error running OpenCode ACP turn: ${msg}`,
-        hopCount: next.message.hopCount + 1,
+        code: rateLimited ? "rate_limit" : "acp_error",
+        message: msg,
       })
+      // Return cleanly to idle (never permanently wedged in error!) while exposing rateLimited + lastError telemetry
       this.send({
         type: "agent_status",
-        status: "error",
+        status: "idle",
         activeTool: null,
         branch: detectGitBranch(this.opts.cwd),
+        rateLimited,
+        lastError: msg.slice(0, 200),
       })
     } finally {
       client.off("chunk", onChunk)

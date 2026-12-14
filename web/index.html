@@ -37,24 +37,19 @@
     button { cursor: pointer; border: 1px solid transparent; background: none; transition: background 0.12s, border-color 0.12s, color 0.12s; }
     code, pre, .mono { font-family: var(--font-mono); }
 
-    /* Scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
-    /* Login Overlay */
+    /* Login */
     #login-screen {
       position: fixed; inset: 0; z-index: 100;
       display: flex; align-items: center; justify-content: center;
-      background: var(--bg);
-      padding: 20px;
+      background: var(--bg); padding: 20px;
     }
     .login-card {
-      width: 100%; max-width: 380px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 28px;
+      width: 100%; max-width: 380px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 8px; padding: 28px;
     }
     .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
     .brand-mark {
@@ -64,12 +59,13 @@
     }
     .login-card h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
     .login-card p { color: var(--text-2); font-size: 12.5px; margin-bottom: 20px; }
-    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-    .field label { font-size: 11.5px; font-weight: 500; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .field label { font-size: 11px; font-weight: 500; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
     .input, select.input, textarea.input {
       background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 8px 10px; color: var(--text); outline: none; width: 100%;
+      padding: 7px 10px; color: var(--text); outline: none; width: 100%;
     }
+    .input-sm { padding: 4px 8px; font-size: 11.5px; }
     .input:focus { border-color: var(--accent); }
     textarea.input { resize: vertical; min-height: 74px; font-family: var(--font-mono); font-size: 12px; }
 
@@ -90,13 +86,24 @@
     .btn-sm { padding: 4px 8px; font-size: 11.5px; }
     .btn-full { width: 100%; padding: 9px 14px; }
 
+    /* Segmented Reasoning Control */
+    .seg-group {
+      display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 2px; gap: 2px;
+    }
+    .seg-btn {
+      padding: 3px 8px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;
+      color: var(--text-2); border: 1px solid transparent;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); font-weight: 600; }
+
     /* App Shell */
     #app { display: none; height: 100vh; flex-direction: column; }
     #app.visible { display: flex; }
 
     header.topbar {
-      height: 48px; flex-shrink: 0;
-      background: var(--surface);
+      height: 48px; flex-shrink: 0; background: var(--surface);
       border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between;
       padding: 0 14px; gap: 12px;
@@ -127,19 +134,18 @@
     .dot-red { background: var(--red); }
     .dot-muted { background: var(--text-3); }
 
-    /* Workspace Panes */
     main.workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
     .view { display: none; width: 100%; height: 100%; min-height: 0; }
     .view.active { display: flex; }
 
-    /* View 1: Command (Chat + Tasks) */
+    /* Command View */
     .sidebar {
-      width: 230px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+      width: 232px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
       display: flex; flex-direction: column; overflow-y: auto; padding: 12px 8px; gap: 16px;
     }
     .sidebar-section-title {
       font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
-      color: var(--text-3); padding: 0 8px 6px; display: flex; justify-content: space-between; align-items: center;
+      color: var(--text-3); padding: 0 8px 6px;
     }
     .chan-btn {
       width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -153,8 +159,8 @@
 
     .chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
     .chat-header {
-      height: 44px; flex-shrink: 0; border-bottom: 1px solid var(--border);
-      padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+      min-height: 46px; flex-shrink: 0; border-bottom: 1px solid var(--border);
+      padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       background: var(--bg);
     }
     .chat-title { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
@@ -182,7 +188,8 @@
     .tool-pill {
       display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
       padding: 3px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border);
-      font-family: var(--font-mono); font-size: 11px; color: var(--amber); width: fit-content;
+      font-family: var(--font-mono); font-size: 11px; color: var(--amber); width: fit-content; max-width: 100%;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 
     .composer {
@@ -203,14 +210,17 @@
     }
     .composer textarea:focus { border-color: var(--accent); }
 
-    /* Right Task Board */
+    /* Task Board */
     .tasks-pane {
-      width: 290px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+      width: 300px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
       display: flex; flex-direction: column; min-height: 0;
     }
     .pane-header {
-      height: 44px; flex-shrink: 0; padding: 0 12px; border-bottom: 1px solid var(--border);
+      height: 46px; flex-shrink: 0; padding: 0 12px; border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px;
+    }
+    .tasks-filter-bar {
+      padding: 8px 10px 0; display: flex; gap: 4px;
     }
     .tasks-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     .task-card {
@@ -228,35 +238,47 @@
     .badge-pr_ready { background: var(--amber-dim); color: #fcd34d; border-color: rgba(245,158,11,0.3); }
     .badge-done { background: var(--green-dim); color: #6ee7b7; border-color: rgba(16,185,129,0.3); }
     .badge-blocked { background: var(--red-dim); color: #fca5a5; border-color: rgba(239,68,68,0.3); }
-    .task-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 8px; }
+    .task-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .task-meta a { color: #93c5fd; text-decoration: none; }
-    .task-meta a:hover { text-decoration: underline; }
 
-    /* Full-width Scrollable Views (Fleet, Files, Control Plane) */
+    /* Scrollable Views */
     .scroll-view {
-      flex: 1; overflow-y: auto; padding: 22px 24px; display: flex; flex-direction: column; gap: 20px;
-      max-width: 1320px; margin: 0 auto; width: 100%;
+      flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px;
+      max-width: 1360px; margin: 0 auto; width: 100%;
     }
     .view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .view-head h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
     .view-head p { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
     .actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+    /* Global Model Control Bar */
+    .model-bar {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    }
+    .model-bar-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .model-bar-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
+
     /* Fleet Grid */
-    .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+    .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
     .fleet-card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
       padding: 16px; display: flex; flex-direction: column; gap: 12px;
     }
-    .fleet-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .fleet-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .fleet-name { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-weight: 600; font-size: 14px; }
     .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
     .kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .kv-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
+    .kv-k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
     .kv-v { font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agent-runtime-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .runtime-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .fleet-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
-    /* Tables & Panels */
+    /* Panels & Tables */
     .panel {
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px;
       display: flex; flex-direction: column; gap: 14px;
@@ -270,15 +292,13 @@
     td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
 
-    /* Dropzone */
     .dropzone {
-      border: 1px dashed var(--border-strong); border-radius: 8px; padding: 26px;
+      border: 1px dashed var(--border-strong); border-radius: 8px; padding: 24px;
       text-align: center; background: var(--surface); cursor: pointer; transition: border-color 0.15s, background 0.15s;
     }
     .dropzone.dragover { border-color: var(--accent); background: var(--accent-dim); }
     .dropzone p { color: var(--text-2); font-size: 12.5px; margin-top: 4px; }
 
-    /* Form Grid */
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     .split-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
     .code-box {
@@ -287,17 +307,15 @@
       overflow-x: auto; white-space: pre;
     }
 
-    /* Toast */
     #toast {
       position: fixed; bottom: 18px; right: 18px; z-index: 200;
       background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--text);
       padding: 10px 14px; border-radius: var(--radius); font-size: 12.5px;
       opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity 0.16s, transform 0.16s;
-      max-width: 420px;
+      max-width: 440px;
     }
     #toast.show { opacity: 1; transform: translateY(0); }
 
-    /* Modal */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 150;
       display: none; align-items: center; justify-content: center; padding: 16px;
@@ -320,16 +338,16 @@
   </style>
 </head>
 <body>
+  <datalist id="discovered-models"></datalist>
+
   <!-- Login Gate -->
   <div id="login-screen">
     <form class="login-card" id="login-form">
       <div class="login-brand">
         <div class="brand-mark">OC</div>
-        <div>
-          <h1>OpenCrew Mission Control</h1>
-        </div>
+        <div><h1>OpenCrew Mission Control</h1></div>
       </div>
-      <p>Sign in with your hub password to access the sandbox fleet, encrypted secrets vault, and live ACP channels.</p>
+      <p>Sign in with your hub password to access the sandbox fleet, model &amp; reasoning controls, and encrypted vault.</p>
       <div class="field">
         <label for="login-password">Hub Password</label>
         <input id="login-password" class="input" type="password" placeholder="Enter OPENCREW_PASSWORD" autocomplete="current-password" required />
@@ -349,7 +367,7 @@
         </div>
         <nav class="nav-tabs">
           <button class="nav-tab active" data-view="command">Command</button>
-          <button class="nav-tab" data-view="fleet">Fleet <span class="nav-badge" id="nav-fleet-count">0/0</span></button>
+          <button class="nav-tab" data-view="fleet">Fleet &amp; Models <span class="nav-badge" id="nav-fleet-count">0/0</span></button>
           <button class="nav-tab" data-view="files">File Vault <span class="nav-badge" id="nav-files-count">0</span></button>
           <button class="nav-tab" data-view="settings">Sandboxes &amp; Secrets</button>
         </nav>
@@ -360,13 +378,13 @@
           <span id="conn-text">connecting</span>
           <span class="hide-sm" id="db-kind-badge"></span>
         </span>
-        <button class="btn btn-danger btn-sm" id="btn-stop-all" title="Cancel all active turns and stop sandbox sessions">STOP ALL</button>
+        <button class="btn btn-danger btn-sm" id="btn-stop-all">STOP ALL</button>
         <button class="btn btn-sm" id="btn-logout">Lock</button>
       </div>
     </header>
 
     <main class="workspace">
-      <!-- VIEW 1: COMMAND (CHAT + TASKS) -->
+      <!-- VIEW 1: COMMAND -->
       <section class="view active" id="view-command">
         <aside class="sidebar">
           <div>
@@ -392,7 +410,7 @@
             <div class="composer-tools" id="mention-chips"></div>
             <div class="composer-row">
               <input type="file" id="chat-file-input" style="display:none" />
-              <button class="btn btn-sm" id="btn-chat-attach" title="Upload file to Shared Vault and reference in chat">+ File</button>
+              <button class="btn btn-sm" id="btn-chat-attach" title="Upload file to Shared Vault">+ File</button>
               <textarea id="composer-input" rows="1" placeholder="Message #main-board (default routes to @boss; offline sandboxes auto-wake via SSH)..."></textarea>
               <button class="btn btn-primary" id="btn-send">Send</button>
             </div>
@@ -404,49 +422,69 @@
             <span>Task Board</span>
             <button class="btn btn-sm" id="btn-new-task">+ Task</button>
           </div>
+          <div class="tasks-filter-bar" id="task-filter-bar">
+            <button class="seg-btn active" data-tfilter="all">All</button>
+            <button class="seg-btn" data-tfilter="active">Active</button>
+            <button class="seg-btn" data-tfilter="done">Done</button>
+          </div>
           <div class="tasks-list" id="tasks-list"></div>
         </aside>
       </section>
 
-      <!-- VIEW 2: FLEET GRID -->
+      <!-- VIEW 2: FLEET & MODELS -->
       <section class="view" id="view-fleet">
         <div class="scroll-view">
           <div class="view-head">
             <div>
-              <h2>Sandbox Fleet Telemetry</h2>
-              <p>Live WebSocket latency, OpenCode auth status, active Git branch, and 1-click SSH lifecycle controls.</p>
+              <h2>Fleet Telemetry, Models &amp; Reasoning</h2>
+              <p>Live WebSocket latency, per-agent OpenCode model &amp; reasoning effort controls, rate-limit alerts, and 1-click SSH lifecycle.</p>
             </div>
             <div class="actions-row">
-              <button class="btn btn-primary" id="btn-wake-all">Wake All Sandboxes</button>
+              <button class="btn btn-primary" id="btn-wake-all">Wake All</button>
               <button class="btn" id="btn-probe-all">Probe All</button>
               <button class="btn btn-danger" id="btn-fleet-stop-all">Stop All</button>
             </div>
           </div>
+
+          <!-- Global Fleet Model & Reasoning Control Bar -->
+          <div class="model-bar">
+            <div class="model-bar-group">
+              <span class="model-bar-label">Fleet Broadcast</span>
+              <input class="input input-sm mono" id="global-model-input" list="discovered-models" placeholder="provider/model (blank = default)" style="width:260px;" />
+              <div class="seg-group" id="global-reasoning-group">
+                <button type="button" class="seg-btn active" data-r="default">Default</button>
+                <button type="button" class="seg-btn" data-r="low">Low</button>
+                <button type="button" class="seg-btn" data-r="medium">Med</button>
+                <button type="button" class="seg-btn" data-r="high">High</button>
+                <button type="button" class="seg-btn" data-r="xhigh">Max</button>
+              </div>
+            </div>
+            <button class="btn btn-accent btn-sm" id="btn-apply-global-model">Apply to All 4 Agents</button>
+          </div>
+
           <div class="fleet-grid" id="fleet-grid"></div>
         </div>
       </section>
 
-      <!-- VIEW 3: SHARED FILE VAULT -->
+      <!-- VIEW 3: FILE VAULT -->
       <section class="view" id="view-files">
         <div class="scroll-view">
           <div class="view-head">
             <div>
               <h2>Shared File Vault</h2>
-              <p>Upload specs, screenshots, logs, or datasets (up to 10 MB). Every sandbox can fetch them directly via curl.</p>
+              <p>Upload specs, screenshots, logs, or datasets (up to 10 MB/file). Every sandbox fetches them directly via curl.</p>
             </div>
           </div>
           <div class="dropzone" id="file-dropzone">
             <input type="file" id="vault-file-input" style="display:none" />
             <strong>Drop a file here or click to upload</strong>
-            <p>Stored persistently in the Hub database. Agents receive file IDs and curl commands automatically in context.</p>
+            <p>Stored persistently in Postgres. Agents receive file IDs and curl commands automatically in context.</p>
           </div>
           <div class="panel">
             <div class="panel-title"><span>Vault Inventory</span><span class="mono" style="color:var(--text-3);font-size:11.5px;" id="vault-summary"></span></div>
             <div style="overflow-x:auto;">
               <table>
-                <thead>
-                  <tr><th>Filename</th><th>ID</th><th>Size</th><th>Uploaded By</th><th>Actions</th></tr>
-                </thead>
+                <thead><tr><th>Filename</th><th>ID</th><th>Size</th><th>Uploaded By</th><th>Actions</th></tr></thead>
                 <tbody id="files-tbody"></tbody>
               </table>
             </div>
@@ -454,7 +492,7 @@
         </div>
       </section>
 
-      <!-- VIEW 4: SANDBOXES & SECRETS CONTROL PLANE -->
+      <!-- VIEW 4: SANDBOXES & SECRETS -->
       <section class="view" id="view-settings">
         <div class="scroll-view">
           <div class="view-head">
@@ -465,34 +503,15 @@
           </div>
 
           <div class="split-2">
-            <!-- Sandboxes Panel -->
             <div class="panel">
               <div class="panel-title"><span>Register / Update Instabox Sandbox</span></div>
               <form id="sandbox-form" style="display:flex;flex-direction:column;gap:10px;">
                 <div class="form-grid">
-                  <div class="field">
-                    <label>Agent Name</label>
-                    <input class="input mono" id="sb-name" placeholder="boss or worker-2" required />
-                  </div>
-                  <div class="field">
-                    <label>Role</label>
-                    <select class="input" id="sb-role">
-                      <option value="worker">worker</option>
-                      <option value="boss">boss</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label>SSH Host</label>
-                    <input class="input mono" id="sb-host" placeholder="ssh.instabox.example" required />
-                  </div>
-                  <div class="field">
-                    <label>SSH Port</label>
-                    <input class="input mono" id="sb-port" type="number" value="22" />
-                  </div>
-                  <div class="field">
-                    <label>SSH User</label>
-                    <input class="input mono" id="sb-user" placeholder="root or sandbox-id" required />
-                  </div>
+                  <div class="field"><label>Agent Name</label><input class="input mono" id="sb-name" placeholder="boss or worker-2" required /></div>
+                  <div class="field"><label>Role</label><select class="input" id="sb-role"><option value="worker">worker</option><option value="boss">boss</option></select></div>
+                  <div class="field"><label>SSH Host</label><input class="input mono" id="sb-host" placeholder="ssh.instabox.sh" required /></div>
+                  <div class="field"><label>SSH Port</label><input class="input mono" id="sb-port" type="number" value="2222" /></div>
+                  <div class="field"><label>SSH User</label><input class="input mono" id="sb-user" placeholder="ibssh_..." required /></div>
                   <div class="field">
                     <label>SSH Auth Mode</label>
                     <select class="input" id="sb-auth-mode">
@@ -503,10 +522,7 @@
                   </div>
                 </div>
                 <div class="form-grid">
-                  <div class="field">
-                    <label>Workspace Directory</label>
-                    <input class="input mono" id="sb-workdir" value="/data/home/workspace/project" />
-                  </div>
+                  <div class="field"><label>Workspace Directory</label><input class="input mono" id="sb-workdir" value="/data/home/workspace/project" /></div>
                   <div class="field" style="justify-content:flex-end;">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-size:12.5px;color:var(--text);">
                       <input type="checkbox" id="sb-autowake" checked />
@@ -515,7 +531,7 @@
                   </div>
                 </div>
                 <div class="field" id="sb-secret-wrap" style="display:none;">
-                  <label id="sb-secret-label">SSH Private Key / Password (leave blank on edit to keep existing)</label>
+                  <label id="sb-secret-label">SSH Private Key / Password</label>
                   <textarea class="input" id="sb-secret" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
                 </div>
                 <div class="actions-row">
@@ -526,27 +542,18 @@
 
               <div style="overflow-x:auto;margin-top:6px;">
                 <table>
-                  <thead>
-                    <tr><th>Name</th><th>Role</th><th>SSH Target</th><th>Auth</th><th>Actions</th></tr>
-                  </thead>
+                  <thead><tr><th>Name</th><th>Role</th><th>SSH Target</th><th>Auth</th><th>Actions</th></tr></thead>
                   <tbody id="sandboxes-tbody"></tbody>
                 </table>
               </div>
             </div>
 
-            <!-- Secrets Vault Panel -->
             <div style="display:flex;flex-direction:column;gap:16px;">
               <div class="panel">
                 <div class="panel-title"><span>Encrypted Secrets Vault</span></div>
                 <form id="secret-form" style="display:flex;flex-direction:column;gap:10px;">
-                  <div class="field">
-                    <label>Secret Key (e.g. GITHUB_PAT)</label>
-                    <input class="input mono" id="sec-key" placeholder="GITHUB_PAT" required />
-                  </div>
-                  <div class="field">
-                    <label>Secret Value (write-only)</label>
-                    <input class="input mono" id="sec-val" type="password" placeholder="Paste token or API key" required />
-                  </div>
+                  <div class="field"><label>Secret Key (e.g. GITHUB_PAT)</label><input class="input mono" id="sec-key" placeholder="GITHUB_PAT" required /></div>
+                  <div class="field"><label>Secret Value (write-only)</label><input class="input mono" id="sec-val" type="password" placeholder="Paste token or API key" required /></div>
                   <button type="submit" class="btn btn-primary">Encrypt &amp; Save Secret</button>
                 </form>
                 <table>
@@ -556,8 +563,8 @@
               </div>
 
               <div class="panel">
-                <div class="panel-title"><span>Manual Agent Connect</span><button class="btn btn-sm" id="btn-load-cmd">Reveal Command</button></div>
-                <div class="code-box" id="manual-cmd-box">Click "Reveal Command" to fetch the ready-to-paste bun run agent command for this Hub.</div>
+                <div class="panel-title"><span>Manual Agent Template</span><button class="btn btn-sm" id="btn-load-cmd">Show Template</button></div>
+                <div class="code-box" id="manual-cmd-box">Click "Show Template" to view the .env-safe launch command (tokens are masked for security).</div>
               </div>
             </div>
           </div>
@@ -566,19 +573,13 @@
     </main>
   </div>
 
-  <!-- Git Setup Modal -->
+  <!-- Git Modal -->
   <div class="modal-backdrop" id="git-modal">
     <form class="modal" id="git-form">
       <h3>Git Clone &amp; Branch Setup — <span class="mono" id="git-modal-name"></span></h3>
       <p style="color:var(--text-2);font-size:12px;">Uses your encrypted <code>GITHUB_PAT</code> secret automatically if saved in the vault.</p>
-      <div class="field">
-        <label>Repository URL (optional if already cloned)</label>
-        <input class="input mono" id="git-repo-url" placeholder="https://github.com/user/repo.git" />
-      </div>
-      <div class="field">
-        <label>Checkout / Create Branch</label>
-        <input class="input mono" id="git-branch" placeholder="crew/feature-1" />
-      </div>
+      <div class="field"><label>Repository URL (optional)</label><input class="input mono" id="git-repo-url" placeholder="https://github.com/user/repo.git" /></div>
+      <div class="field"><label>Checkout / Create Branch</label><input class="input mono" id="git-branch" placeholder="crew/feature-1" /></div>
       <div class="actions-row" style="justify-content:flex-end;">
         <button type="button" class="btn" id="git-modal-cancel">Cancel</button>
         <button type="submit" class="btn btn-primary">Run via SSH</button>
@@ -586,7 +587,7 @@
     </form>
   </div>
 
-  <!-- New Task Modal -->
+  <!-- Task Modal -->
   <div class="modal-backdrop" id="task-modal">
     <form class="modal" id="task-form">
       <h3>Create / Update Task</h3>
@@ -624,13 +625,15 @@
       dbKind: "",
       channels: ["main-board"],
       activeChannel: "main-board",
+      taskFilter: "all",
+      globalReasoning: "default",
       agents: [],
       sandboxes: [],
       messagesByChannel: {},
       tasks: [],
       files: [],
       secrets: [],
-      streams: {}, // streamId -> { channel, agent, text, tool }
+      streams: {},
       gitTarget: null,
     }
 
@@ -658,7 +661,8 @@
       return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     }
 
-    function statusDotClass(status) {
+    function statusDotClass(status, rateLimited) {
+      if (rateLimited) return "dot-amber"
       if (status === "idle") return "dot-green"
       if (status === "working" || status === "waking") return "dot-amber"
       if (status === "error") return "dot-red"
@@ -675,17 +679,12 @@
       return data
     }
 
-    // ---- Auth Bootstrap ----
+    // ---- Auth ----
     async function initAuth() {
       try {
         const me = await api("/api/me")
-        if (me.authenticated) {
-          showApp()
-          connectWs()
-        }
-      } catch {
-        // Stay on login screen
-      }
+        if (me.authenticated) { showApp(); connectWs() }
+      } catch {}
     }
 
     function showApp() {
@@ -723,17 +722,45 @@
       })
     })
 
+    // Global reasoning buttons
+    $("global-reasoning-group").querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("global-reasoning-group").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"))
+        btn.classList.add("active")
+        state.globalReasoning = btn.dataset.r
+      })
+    })
+
+    $("btn-apply-global-model").addEventListener("click", async () => {
+      const model = $("global-model-input").value.trim()
+      try {
+        const res = await api("/api/agents/config-all", {
+          method: "POST",
+          body: JSON.stringify({ model, reasoningEffort: state.globalReasoning }),
+        })
+        toast(`Applied ${model || "default"} (${state.globalReasoning}) to ${res.updated} agents`)
+      } catch (err) {
+        toast(`Failed: ${err.message}`)
+      }
+    })
+
+    // Task filter
+    $("task-filter-bar").querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("task-filter-bar").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"))
+        btn.classList.add("active")
+        state.taskFilter = btn.dataset.tfilter
+        renderTasks()
+      })
+    })
+
     // ---- WebSocket ----
     function connectWs() {
       const proto = location.protocol === "https:" ? "wss:" : "ws:"
       const ws = new WebSocket(`${proto}//${location.host}/ws`)
       state.ws = ws
 
-      ws.addEventListener("open", () => {
-        state.connected = true
-        updateConnPill()
-      })
-
+      ws.addEventListener("open", () => { state.connected = true; updateConnPill() })
       ws.addEventListener("message", (ev) => {
         const frame = JSON.parse(ev.data)
         switch (frame.type) {
@@ -760,6 +787,7 @@
           }
           case "agents":
             state.agents = frame.agents
+            updateModelDatalist()
             renderSidebar()
             renderFleet()
             renderMentionChips()
@@ -793,7 +821,6 @@
             break
         }
       })
-
       ws.addEventListener("close", () => {
         state.connected = false
         updateConnPill()
@@ -802,9 +829,7 @@
     }
 
     function sendWs(frame) {
-      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-        state.ws.send(JSON.stringify(frame))
-      }
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify(frame))
     }
 
     function handleStreamEvent(ev) {
@@ -835,9 +860,26 @@
       $("nav-files-count").textContent = String(state.files.length)
     }
 
-    // ---- Rendering ----
+    function updateModelDatalist() {
+      const set = new Set([
+        "opencode/big-pickle",
+        "anthropic/claude-sonnet-4-5",
+        "anthropic/claude-opus-4-1",
+        "openai/gpt-5",
+        "openai/o3",
+        "google/gemini-2.5-pro",
+        "google/gemini-2.5-flash",
+      ])
+      for (const ag of state.agents) {
+        if (ag.model) set.add(ag.model)
+        for (const m of ag.availableModels || []) set.add(m)
+      }
+      $("discovered-models").innerHTML = Array.from(set).map((m) => `<option value="${esc(m)}"></option>`).join("")
+    }
+
     function renderAll() {
       updateNavBadges()
+      updateModelDatalist()
       renderSidebar()
       renderMessages()
       renderMentionChips()
@@ -864,7 +906,7 @@
           const st = ag ? ag.status : "offline"
           const rtt = ag && ag.pingMs !== null && st !== "offline" ? `${ag.pingMs}ms` : ""
           return `<button class="chan-btn ${state.activeChannel === ch ? "active" : ""}" data-ch="${esc(ch)}">
-            <span class="chan-left"><span class="dot ${statusDotClass(st)}"></span><span class="chan-name mono">@${esc(name)}</span></span>
+            <span class="chan-left"><span class="dot ${statusDotClass(st, ag?.rateLimited)}"></span><span class="chan-name mono">@${esc(name)}</span></span>
             <span class="rtt-mini">${esc(rtt)}</span>
           </button>`
         })
@@ -878,14 +920,18 @@
         })
       })
 
-      // Channel Header
       const isDm = state.activeChannel.startsWith("dm:")
       const target = isDm ? state.activeChannel.slice(3) : null
       $("active-channel-title").textContent = isDm ? `@${target}` : `#${state.activeChannel}`
       if (isDm) {
         const ag = state.agents.find((a) => a.name === target)
-        $("active-channel-sub").textContent = ag ? `${ag.status}${ag.branch ? " · " + ag.branch : ""}` : "offline"
+        const modelTag = ag?.model ? ` · ${ag.model}` : ""
+        const rTag = ag?.reasoningEffort && ag.reasoningEffort !== "default" ? ` (${ag.reasoningEffort})` : ""
+        $("active-channel-sub").textContent = ag ? `${ag.status}${ag.branch ? " · " + ag.branch : ""}${modelTag}${rTag}` : "offline"
         $("channel-controls").innerHTML = `
+          <select class="input input-sm mono" style="width:auto;" onchange="quickReasoning('${esc(target)}', this.value)" title="Reasoning effort">
+            ${["default","low","medium","high","xhigh"].map((r) => `<option value="${r}" ${(ag?.reasoningEffort || "default") === r ? "selected" : ""}>reason: ${r}</option>`).join("")}
+          </select>
           <button class="btn btn-sm" onclick="wakeOne('${esc(target)}')">Wake</button>
           <button class="btn btn-sm" onclick="controlAgent('${esc(target)}','cancel')">Cancel</button>
           <button class="btn btn-sm" onclick="controlAgent('${esc(target)}','reset')">Reset</button>
@@ -953,11 +999,15 @@
 
     function renderTasks() {
       const list = $("tasks-list")
-      if (state.tasks.length === 0) {
-        list.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:12px;text-align:center;">No tasks tracked yet. @boss updates this board automatically via [TASK ...] markers.</div>`
+      let items = state.tasks
+      if (state.taskFilter === "active") items = items.filter((t) => t.status !== "done")
+      if (state.taskFilter === "done") items = items.filter((t) => t.status === "done")
+
+      if (items.length === 0) {
+        list.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:12px;text-align:center;">No matching tasks.</div>`
         return
       }
-      list.innerHTML = state.tasks
+      list.innerHTML = items
         .map((t) => `<div class="task-card">
           <div class="task-top">
             <div class="task-title">${esc(t.title)}</div>
@@ -968,6 +1018,7 @@
             ${t.assignee ? `<span>@${esc(t.assignee)}</span>` : ""}
             ${t.branch ? `<span>${esc(t.branch)}</span>` : ""}
             ${t.prUrl ? `<a href="${esc(t.prUrl)}" target="_blank" rel="noopener">PR ↗</a>` : ""}
+            <button style="margin-left:auto;color:var(--text-3);font-size:11px;" onclick="deleteTask('${esc(t.id)}')" title="Remove task">×</button>
           </div>
           ${t.notes ? `<div style="font-size:11.5px;color:var(--text-2);">${esc(t.notes)}</div>` : ""}
         </div>`)
@@ -993,20 +1044,24 @@
           const status = ag?.status || "offline"
           const rtt = ag && ag.pingMs !== null && status !== "offline" ? `${ag.pingMs} ms` : "—"
           const auth = ag?.authStatus || "unknown"
+          const curModel = ag?.model || ""
+          const curReason = ag?.reasoningEffort || "default"
           const authBadge =
             auth === "ready"
               ? `<span class="badge badge-done">auth: ready</span>`
               : auth === "needs_login"
-                ? `<span class="badge badge-blocked">needs opencode login</span>`
-                : `<span class="badge badge-queued">auth: unknown</span>`
+                ? `<span class="badge badge-blocked">needs login</span>`
+                : `<span class="badge badge-queued">auth: ?</span>`
+          const rlBadge = ag?.rateLimited ? `<span class="badge badge-pr_ready">rate-limited</span>` : ""
+
           return `<div class="fleet-card">
             <div class="fleet-card-head">
               <div class="fleet-name">
-                <span class="dot ${statusDotClass(status)}"></span>
+                <span class="dot ${statusDotClass(status, ag?.rateLimited)}"></span>
                 <span>@${esc(name)}</span>
                 <span class="badge ${role === "boss" ? "badge-in_progress" : "badge-queued"}">${esc(role.toUpperCase())}</span>
               </div>
-              ${authBadge}
+              <div class="actions-row" style="gap:4px;">${rlBadge}${authBadge}</div>
             </div>
             <div class="kv-grid">
               <div class="kv"><span class="kv-k">Status</span><span class="kv-v">${esc(status)}</span></div>
@@ -1014,7 +1069,24 @@
               <div class="kv"><span class="kv-k">Git Branch</span><span class="kv-v">${esc(ag?.branch || "—")}</span></div>
               <div class="kv"><span class="kv-k">Host</span><span class="kv-v">${esc(sb?.sshHost || ag?.host || "—")}</span></div>
             </div>
+
+            <!-- Per-Agent Model & Reasoning Control -->
+            <div class="agent-runtime-box">
+              <div class="runtime-row">
+                <input class="input input-sm mono" id="model-in-${esc(name)}" list="discovered-models" value="${esc(curModel)}" placeholder="Model (default)" style="flex:1;min-width:140px;" />
+                <button class="btn btn-sm btn-accent" onclick="saveAgentRuntime('${esc(name)}')">Set</button>
+              </div>
+              <div class="runtime-row" style="justify-content:space-between;">
+                <span class="kv-k">Reasoning</span>
+                <div class="seg-group">
+                  ${["default","low","medium","high","xhigh"].map((r) => `<button type="button" class="seg-btn ${curReason === r ? "active" : ""}" onclick="setAgentReasoning('${esc(name)}','${r}')">${r === "medium" ? "med" : r === "xhigh" ? "max" : r}</button>`).join("")}
+                </div>
+              </div>
+            </div>
+
             ${ag?.activeTool ? `<div class="tool-pill">${esc(ag.activeTool)}</div>` : ""}
+            ${ag?.lastError ? `<div style="font-size:11px;color:#fcd34d;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(ag.lastError)}">! ${esc(ag.lastError)}</div>` : ""}
+
             <div class="fleet-actions">
               ${sb ? `<button class="btn btn-sm btn-accent" onclick="wakeOne('${esc(name)}')">Wake</button>` : ""}
               ${sb ? `<button class="btn btn-sm" onclick="probeOne('${esc(name)}')">Probe</button>` : ""}
@@ -1029,7 +1101,8 @@
     }
 
     function renderFiles() {
-      $("vault-summary").textContent = `${state.files.length} files`
+      const totalBytes = state.files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
+      $("vault-summary").textContent = `${state.files.length} files · ${fmtBytes(totalBytes)}`
       if (state.files.length === 0) {
         $("files-tbody").innerHTML = `<tr><td colspan="5" style="color:var(--text-3);text-align:center;padding:22px;">Vault is empty. Drop a file above to share with all sandboxes.</td></tr>`
         return
@@ -1099,15 +1172,57 @@
 
     $("btn-send").addEventListener("click", sendChat)
     $("composer-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault()
-        sendChat()
-      }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat() }
     })
 
     window.controlAgent = (agent, action) => {
       sendWs({ type: "agent_control", agent, action, channel: state.activeChannel })
       toast(`Sent ${action} to @${agent}`)
+    }
+
+    window.saveAgentRuntime = async (name) => {
+      const ag = state.agents.find((a) => a.name === name)
+      const inp = document.getElementById(`model-in-${name}`)
+      const model = inp ? inp.value.trim() : ""
+      const reasoningEffort = ag?.reasoningEffort || "default"
+      try {
+        await api(`/api/agents/${encodeURIComponent(name)}/config`, {
+          method: "POST",
+          body: JSON.stringify({ model, reasoningEffort }),
+        })
+        toast(`@${name} model -> ${model || "default"}`)
+      } catch (err) {
+        toast(`Failed: ${err.message}`)
+      }
+    }
+
+    window.setAgentReasoning = async (name, reasoningEffort) => {
+      const ag = state.agents.find((a) => a.name === name)
+      const inp = document.getElementById(`model-in-${name}`)
+      const model = inp ? inp.value.trim() : (ag?.model || "")
+      try {
+        await api(`/api/agents/${encodeURIComponent(name)}/config`, {
+          method: "POST",
+          body: JSON.stringify({ model, reasoningEffort }),
+        })
+        toast(`@${name} reasoning -> ${reasoningEffort}`)
+      } catch (err) {
+        toast(`Failed: ${err.message}`)
+      }
+    }
+
+    window.quickReasoning = async (name, reasoningEffort) => {
+      const ag = state.agents.find((a) => a.name === name)
+      await api(`/api/agents/${encodeURIComponent(name)}/config`, {
+        method: "POST",
+        body: JSON.stringify({ model: ag?.model || "", reasoningEffort }),
+      })
+      toast(`@${name} reasoning -> ${reasoningEffort}`)
+    }
+
+    window.deleteTask = (id) => {
+      sendWs({ type: "task_delete", id })
+      toast(`Removed task ${id}`)
     }
 
     window.openDm = (name) => {
@@ -1122,18 +1237,14 @@
       try {
         const res = await api(`/api/sandboxes/${encodeURIComponent(name)}/wake`, { method: "POST" })
         toast(res.ok ? `@${name} wake sent (auth: ${res.authStatus || "unknown"})` : `Wake failed: ${res.error}`)
-      } catch (err) {
-        toast(`Wake failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Wake failed: ${err.message}`) }
     }
 
     window.stopOne = async (name) => {
       try {
         await api(`/api/sandboxes/${encodeURIComponent(name)}/stop`, { method: "POST" })
         toast(`Stopped @${name}`)
-      } catch (err) {
-        toast(`Stop failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Stop failed: ${err.message}`) }
     }
 
     window.probeOne = async (name) => {
@@ -1141,9 +1252,7 @@
       try {
         const res = await api(`/api/sandboxes/${encodeURIComponent(name)}/probe`, { method: "POST" })
         toast(res.ok ? `@${name}: auth=${res.authStatus}, branch=${res.branch || "none"}, dirty=${res.dirtyCount}` : `Probe failed`)
-      } catch (err) {
-        toast(`Probe failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Probe failed: ${err.message}`) }
     }
 
     $("btn-wake-all").addEventListener("click", async () => {
@@ -1152,15 +1261,11 @@
         const res = await api("/api/sandboxes/wake-all", { method: "POST" })
         const okCount = (res.results || []).filter((r) => r.ok).length
         toast(`Wake complete: ${okCount}/${(res.results || []).length} succeeded`)
-      } catch (err) {
-        toast(`Wake all failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Wake all failed: ${err.message}`) }
     })
 
     $("btn-probe-all").addEventListener("click", async () => {
-      for (const sb of state.sandboxes) {
-        await probeOne(sb.name)
-      }
+      for (const sb of state.sandboxes) await probeOne(sb.name)
     })
 
     async function triggerStopAll() {
@@ -1171,7 +1276,7 @@
     $("btn-stop-all").addEventListener("click", triggerStopAll)
     $("btn-fleet-stop-all").addEventListener("click", triggerStopAll)
 
-    // ---- File Uploads ----
+    // File uploads
     async function uploadFile(file, insertInChat = false) {
       if (!file) return
       const fd = new FormData()
@@ -1186,30 +1291,17 @@
           ta.value = `${ta.value}${ta.value ? "\n" : ""}[Shared File ${res.file.id}: ${res.file.filename}] `
           ta.focus()
         }
-      } catch (err) {
-        toast(`Upload failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Upload failed: ${err.message}`) }
     }
 
     $("btn-chat-attach").addEventListener("click", () => $("chat-file-input").click())
-    $("chat-file-input").addEventListener("change", (e) => {
-      uploadFile(e.target.files[0], true)
-      e.target.value = ""
-    })
-
+    $("chat-file-input").addEventListener("change", (e) => { uploadFile(e.target.files[0], true); e.target.value = "" })
     const dz = $("file-dropzone")
     dz.addEventListener("click", () => $("vault-file-input").click())
-    $("vault-file-input").addEventListener("change", (e) => {
-      uploadFile(e.target.files[0], false)
-      e.target.value = ""
-    })
+    $("vault-file-input").addEventListener("change", (e) => { uploadFile(e.target.files[0], false); e.target.value = "" })
     dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover") })
     dz.addEventListener("dragleave", () => dz.classList.remove("dragover"))
-    dz.addEventListener("drop", (e) => {
-      e.preventDefault()
-      dz.classList.remove("dragover")
-      if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0], false)
-    })
+    dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("dragover"); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0], false) })
 
     window.copyFileCurl = (id, name) => {
       const cmd = `curl -fsSL -H "Authorization: Bearer $OPENCREW_TOKEN" "$OPENCREW_HUB/api/files/${id}/download" -o "${name}"`
@@ -1222,18 +1314,14 @@
       ta.value = `${ta.value}${ta.value ? " " : ""}[Shared File ${id}: ${name}] `
       ta.focus()
     }
-    window.deleteFile = async (id) => {
-      await api(`/api/files/${encodeURIComponent(id)}`, { method: "DELETE" })
-      toast("File deleted")
-    }
+    window.deleteFile = async (id) => { await api(`/api/files/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("File deleted") }
 
-    // ---- Sandboxes Form ----
+    // Sandboxes form
     $("sb-auth-mode").addEventListener("change", () => {
       const m = $("sb-auth-mode").value
       $("sb-secret-wrap").style.display = m === "none" ? "none" : "flex"
       $("sb-secret-label").textContent = m === "key" ? "SSH Private Key (PEM)" : "SSH Password"
     })
-
     $("sandbox-form").addEventListener("submit", async (e) => {
       e.preventDefault()
       try {
@@ -1243,7 +1331,7 @@
             name: $("sb-name").value,
             role: $("sb-role").value,
             sshHost: $("sb-host").value,
-            sshPort: Number($("sb-port").value || 22),
+            sshPort: Number($("sb-port").value || 2222),
             sshUser: $("sb-user").value,
             authMode: $("sb-auth-mode").value,
             secret: $("sb-secret").value,
@@ -1253,18 +1341,14 @@
         })
         $("sb-secret").value = ""
         toast("Sandbox saved & encrypted")
-      } catch (err) {
-        toast(`Error: ${err.message}`)
-      }
+      } catch (err) { toast(`Error: ${err.message}`) }
     })
-
     $("sb-reset-btn").addEventListener("click", () => {
       $("sandbox-form").reset()
-      $("sb-port").value = "22"
+      $("sb-port").value = "2222"
       $("sb-workdir").value = "/data/home/workspace/project"
       $("sb-secret-wrap").style.display = "none"
     })
-
     window.editSandbox = (name) => {
       const s = state.sandboxes.find((x) => x.name === name)
       if (!s) return
@@ -1280,48 +1364,27 @@
       $("sb-secret-wrap").style.display = s.authMode === "none" ? "none" : "flex"
       document.querySelector('.nav-tab[data-view="settings"]').click()
     }
+    window.deleteSandbox = async (name) => { await api(`/api/sandboxes/${encodeURIComponent(name)}`, { method: "DELETE" }); toast(`Deleted @${name}`) }
 
-    window.deleteSandbox = async (name) => {
-      await api(`/api/sandboxes/${encodeURIComponent(name)}`, { method: "DELETE" })
-      toast(`Deleted sandbox @${name}`)
-    }
-
-    // ---- Secrets Form ----
+    // Secrets form
     $("secret-form").addEventListener("submit", async (e) => {
       e.preventDefault()
       try {
-        await api("/api/secrets", {
-          method: "POST",
-          body: JSON.stringify({ key: $("sec-key").value, value: $("sec-val").value }),
-        })
-        $("sec-key").value = ""
-        $("sec-val").value = ""
+        await api("/api/secrets", { method: "POST", body: JSON.stringify({ key: $("sec-key").value, value: $("sec-val").value }) })
+        $("sec-key").value = ""; $("sec-val").value = ""
         toast("Secret encrypted with AES-256-GCM")
-      } catch (err) {
-        toast(`Error: ${err.message}`)
-      }
+      } catch (err) { toast(`Error: ${err.message}`) }
     })
-
-    window.deleteSecret = async (key) => {
-      await api(`/api/secrets/${encodeURIComponent(key)}`, { method: "DELETE" })
-      toast(`Deleted ${key}`)
-    }
-
+    window.deleteSecret = async (key) => { await api(`/api/secrets/${encodeURIComponent(key)}`, { method: "DELETE" }); toast(`Deleted ${key}`) }
     $("btn-load-cmd").addEventListener("click", async () => {
       try {
         const res = await api("/api/agent-command")
         $("manual-cmd-box").textContent = `# Boss:\n${res.bossCmd}\n\n# Worker:\n${res.workerCmd}`
-      } catch (err) {
-        toast(err.message)
-      }
+      } catch (err) { toast(err.message) }
     })
 
-    // ---- Modals ----
-    window.openGitModal = (name) => {
-      state.gitTarget = name
-      $("git-modal-name").textContent = `@${name}`
-      $("git-modal").classList.add("open")
-    }
+    // Modals
+    window.openGitModal = (name) => { state.gitTarget = name; $("git-modal-name").textContent = `@${name}`; $("git-modal").classList.add("open") }
     $("git-modal-cancel").addEventListener("click", () => $("git-modal").classList.remove("open"))
     $("git-form").addEventListener("submit", async (e) => {
       e.preventDefault()
@@ -1334,9 +1397,7 @@
           body: JSON.stringify({ repoUrl: $("git-repo-url").value, branch: $("git-branch").value }),
         })
         toast(res.ok ? `@${name} now on branch ${res.branch}` : `Git error: ${res.output}`)
-      } catch (err) {
-        toast(`Git setup failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Git setup failed: ${err.message}`) }
     })
 
     $("btn-new-task").addEventListener("click", () => $("task-modal").classList.add("open"))

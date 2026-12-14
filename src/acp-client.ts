@@ -41,6 +41,9 @@ export class ACPClient extends EventEmitter {
   private pending = new Map<number, { resolve: (msg: any) => void; reject: (err: Error) => void }>()
   private buffer = ""
   private sessionId: string | null = null
+  private discoveredModels: string[] = []
+  private currentModel: string = ""
+  private currentReasoning: string = "default"
   private cwd: string
   private command: string
   private args: string[]
@@ -64,6 +67,41 @@ export class ACPClient extends EventEmitter {
 
   get currentSessionId(): string | null {
     return this.sessionId
+  }
+
+  get availableModels(): string[] {
+    return this.discoveredModels
+  }
+
+  private async sendOptionalRequest(method: string, params: unknown, timeoutMs = 2500): Promise<any | null> {
+    return await Promise.race([
+      this.sendRequest(method, params).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ])
+  }
+
+  async setModel(model: string): Promise<boolean> {
+    this.currentModel = model
+    if (!this.sessionId || !model) return false
+    const res = await this.sendOptionalRequest("session/set_model", {
+      sessionId: this.sessionId,
+      modelId: model,
+    })
+    return Boolean(res && !res.error)
+  }
+
+  async setReasoningEffort(effort: string): Promise<boolean> {
+    this.currentReasoning = effort || "default"
+    if (!this.sessionId || !effort || effort === "default") return false
+    for (const configId of ["reasoning_effort", "reasoningEffort", "variant"]) {
+      const res = await this.sendOptionalRequest("session/set_config_option", {
+        sessionId: this.sessionId,
+        configId,
+        value: effort,
+      })
+      if (res && !res.error) return true
+    }
+    return false
   }
 
   async connect(): Promise<void> {
@@ -111,6 +149,18 @@ export class ACPClient extends EventEmitter {
       throw new Error(`ACP session/new failed: ${JSON.stringify(res.error ?? res)}`)
     }
     this.sessionId = String(res.result.sessionId)
+    const rawModels = res.result?.models?.availableModels ?? res.result?.availableModels ?? []
+    if (Array.isArray(rawModels)) {
+      this.discoveredModels = rawModels
+        .map((m: any) => (typeof m === "string" ? m : m?.modelId || m?.id || ""))
+        .filter(Boolean)
+    }
+    if (this.currentModel) {
+      await this.setModel(this.currentModel)
+    }
+    if (this.currentReasoning && this.currentReasoning !== "default") {
+      await this.setReasoningEffort(this.currentReasoning)
+    }
     return this.sessionId
   }
 

@@ -15,10 +15,9 @@ import {
   type AgentRole,
   type AgentToHubFrame,
   type ChatMessage,
-  type CrewTask,
   type HubToAgentFrame,
   type HubToUiFrame,
-  type SandboxConfig,
+  type ReasoningEffort,
   type SshAuthMode,
   type TaskStatus,
   type UiToHubFrame,
@@ -51,11 +50,18 @@ interface WsMeta {
 
 const SESSION_COOKIE = "opencrew_session"
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
+const STALE_PONG_MS = 55_000 // Purge half-open sockets after ~2 missed 20s pings
+const ERROR_DEDUP_MS = 5 * 60 * 1000 // 5-min cooldown per agent+error code
 
 function maskPreview(val: string): string {
   if (!val) return "(empty)"
   if (val.length <= 8) return "••••••••"
   return `${val.slice(0, 4)}••••${val.slice(-4)}`
+}
+
+function normalizeReasoning(val: unknown): ReasoningEffort {
+  if (val === "low" || val === "medium" || val === "high" || val === "xhigh") return val
+  return "default"
 }
 
 export class CrewHub {
@@ -67,6 +73,8 @@ export class CrewHub {
   private store: CrewStore
   private server: ReturnType<typeof Bun.serve> | null = null
   private agentSockets = new Map<string, any>()
+  private lastPongAt = new Map<string, number>()
+  private lastErrorAnnounced = new Map<string, number>()
   private uiSockets = new Set<any>()
   private wakingInFlight = new Set<string>()
   private pingTimer: ReturnType<typeof setInterval> | null = null
@@ -128,6 +136,9 @@ export class CrewHub {
             db: self.store.kind,
             agents: agents.length,
             online: agents.filter((a) => a.status !== "offline").length,
+            readyAuth: agents.filter((a) => a.authStatus === "ready").length,
+            working: agents.filter((a) => a.status === "working").length,
+            rateLimited: agents.filter((a) => a.rateLimited).length,
             sandboxes: sandboxes.length,
             uptimeSec: Math.floor((Date.now() - self.startedAt) / 1000),
           })
@@ -163,7 +174,7 @@ export class CrewHub {
           return self.handleApi(req, url)
         }
 
-        // Web UI (always served; login overlay handles auth cleanly)
+        // Web UI
         if (url.pathname === "/" || url.pathname === "/index.html") {
           const html = readFileSync(self.webHtmlPath, "utf8")
           return new Response(html, {
@@ -192,11 +203,19 @@ export class CrewHub {
       },
     })
 
-    // Periodic RTT ping to all connected agents every 20s
+    // Periodic RTT ping + stale half-open socket reaper every 20s (F1 permanent fix)
     this.pingTimer = setInterval(() => {
-      const ts = Date.now()
-      for (const ws of this.agentSockets.values()) {
-        this.sendFrame(ws, { type: "control", action: "ping", ts })
+      const now = Date.now()
+      for (const [name, ws] of Array.from(this.agentSockets.entries())) {
+        const lastPong = this.lastPongAt.get(name) ?? now
+        if (now - lastPong > STALE_PONG_MS) {
+          void this.purgeAgentSocket(name, ws)
+          continue
+        }
+        const ok = this.sendFrame(ws, { type: "control", action: "ping", ts: now })
+        if (!ok) {
+          void this.purgeAgentSocket(name, ws)
+        }
       }
     }, 20_000)
 
@@ -214,8 +233,27 @@ export class CrewHub {
     this.server?.stop(true)
     this.server = null
     this.agentSockets.clear()
+    this.lastPongAt.clear()
     this.uiSockets.clear()
     await this.store.close()
+  }
+
+  private async purgeAgentSocket(name: string, expectedWs?: any): Promise<void> {
+    const current = this.agentSockets.get(name)
+    if (expectedWs && current !== expectedWs) return
+    if (current) {
+      this.agentSockets.delete(name)
+      try {
+        current.close(4000, "Socket purged")
+      } catch {
+        // Ignore
+      }
+    }
+    this.lastPongAt.delete(name)
+    if (!this.stopped) {
+      await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
+      await this.broadcastAgents()
+    }
   }
 
   private resolvePublicUrl(req?: Request): string {
@@ -274,14 +312,47 @@ export class CrewHub {
         return Response.json(await this.buildSnapshotPayload())
       }
 
+      // F5 Hardening: mask token in /api/agent-command (sandboxes read token from chmod-600 .env)
       if (path === "/api/agent-command" && method === "GET") {
         const pub = this.resolvePublicUrl(req)
         return Response.json({
           hubUrl: pub,
-          token: this.opts.token,
-          bossCmd: `bun run agent -- --name boss --role boss --hub ${pub} --token ${this.opts.token} --cwd /data/home/workspace/project`,
-          workerCmd: `bun run agent -- --name worker-2 --role worker --hub ${pub} --token ${this.opts.token} --cwd /data/home/workspace/project`,
+          tokenPreview: maskPreview(this.opts.token),
+          bossCmd: `OPENCREW_TOKEN=<OPENCREW_TOKEN> OPENCREW_HUB=${pub} OPENCREW_NAME=boss OPENCREW_ROLE=boss OPENCREW_CWD=/data/home/workspace/project bun run agent`,
+          workerCmd: `OPENCREW_TOKEN=<OPENCREW_TOKEN> OPENCREW_HUB=${pub} OPENCREW_NAME=worker-2 OPENCREW_ROLE=worker OPENCREW_CWD=/data/home/workspace/project bun run agent`,
         })
+      }
+
+      // ---- Agent Model & Reasoning Config ----
+      if (path === "/api/agents/config-all" && method === "POST") {
+        const body = (await req.json()) as any
+        const model = String(body.model ?? "").trim()
+        const reasoningEffort = normalizeReasoning(body.reasoningEffort)
+        const agents = await this.store.listAgents()
+        for (const ag of agents) {
+          await this.store.setAgentConfig(ag.name, model, reasoningEffort)
+          const ws = this.agentSockets.get(ag.name)
+          if (ws) {
+            this.sendFrame(ws, { type: "control", action: "set_config", model, reasoningEffort })
+          }
+        }
+        await this.broadcastAgents()
+        return Response.json({ ok: true, updated: agents.length, model, reasoningEffort })
+      }
+
+      const agCfgMatch = path.match(/^\/api\/agents\/([a-zA-Z0-9_-]+)\/config$/)
+      if (agCfgMatch && method === "POST") {
+        const name = agCfgMatch[1].toLowerCase()
+        const body = (await req.json()) as any
+        const model = String(body.model ?? "").trim()
+        const reasoningEffort = normalizeReasoning(body.reasoningEffort)
+        await this.store.setAgentConfig(name, model, reasoningEffort)
+        const ws = this.agentSockets.get(name)
+        if (ws) {
+          this.sendFrame(ws, { type: "control", action: "set_config", model, reasoningEffort })
+        }
+        await this.broadcastAgents()
+        return Response.json({ ok: true, name, model, reasoningEffort })
       }
 
       // ---- Sandboxes CRUD & SSH Control ----
@@ -320,7 +391,6 @@ export class CrewHub {
           autoWake,
         })
 
-        // Ensure an offline placeholder agent row exists so it appears in fleet grid immediately
         const existingAgents = await this.store.listAgents()
         if (!existingAgents.some((a) => a.name === name)) {
           await this.store.upsertAgent({
@@ -333,6 +403,11 @@ export class CrewHub {
             activeTool: null,
             pingMs: null,
             authStatus: "unknown",
+            model: "",
+            reasoningEffort: "default",
+            availableModels: [],
+            rateLimited: false,
+            lastError: null,
             lastSeen: Date.now(),
           })
           await this.broadcastAgents()
@@ -376,8 +451,12 @@ export class CrewHub {
         }
 
         if (action === "stop" && method === "POST") {
+          // F1 Fix: immediately send cancel, close & purge socket from agentSockets BEFORE killing tmux
           const ws = this.agentSockets.get(name)
-          if (ws) this.sendFrame(ws, { type: "control", action: "cancel" })
+          if (ws) {
+            this.sendFrame(ws, { type: "control", action: "cancel" })
+            await this.purgeAgentSocket(name, ws)
+          }
           const rec = await this.store.getSandbox(name)
           if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
           const res = await stopSandboxViaSsh(rec, this.opts.masterKey)
@@ -390,8 +469,7 @@ export class CrewHub {
           const rec = await this.store.getSandbox(name)
           if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
           const res = await probeSandboxViaSsh(rec, this.opts.masterKey)
-          if (this.stopped) return res
-      if (res.ok) {
+          if (res.ok) {
             const current = (await this.store.listAgents()).find((a) => a.name === name)
             await this.store.setAgentStatus(name, current?.status ?? "offline", current?.activeTool ?? null, {
               authStatus: res.authStatus,
@@ -569,12 +647,16 @@ export class CrewHub {
       })
 
       if (this.stopped) return res
+
       if (res.ok) {
-        await this.store.setAgentStatus(name, "waking", "connecting...", {
-          authStatus: res.authStatus,
-          branch: res.branch || undefined,
-        })
-        await this.broadcastAgents()
+        // Only set waking if agent hasn't already connected during SSH return!
+        if (!this.agentSockets.has(name)) {
+          await this.store.setAgentStatus(name, "waking", "connecting...", {
+            authStatus: res.authStatus,
+            branch: res.branch || undefined,
+          })
+          await this.broadcastAgents()
+        }
         if (announceChannel && announceAlways) {
           await this.postSystemMessage(
             announceChannel,
@@ -583,7 +665,7 @@ export class CrewHub {
         }
         return res
       } else {
-        await this.store.setAgentStatus(name, "error", null, {})
+        await this.store.setAgentStatus(name, "offline", null, { lastError: (res.output || "SSH wake failed").slice(0, 200) })
         await this.broadcastAgents()
         if (announceChannel) {
           await this.postSystemMessage(
@@ -599,9 +681,9 @@ export class CrewHub {
   }
 
   private async stopAllAgentsAndSandboxes(): Promise<void> {
-    for (const [name, ws] of this.agentSockets.entries()) {
+    for (const [name, ws] of Array.from(this.agentSockets.entries())) {
       this.sendFrame(ws, { type: "control", action: "cancel" })
-      await this.store.setAgentStatus(name, "idle", null)
+      await this.purgeAgentSocket(name, ws)
     }
     const sandboxes = await this.store.listSandboxes()
     await Promise.allSettled(
@@ -617,11 +699,13 @@ export class CrewHub {
   // ==========================================================================
   // WebSocket Handling
   // ==========================================================================
-  private sendFrame(ws: any, frame: HubToAgentFrame | HubToUiFrame): void {
+  private sendFrame(ws: any, frame: HubToAgentFrame | HubToUiFrame): boolean {
     try {
+      if (ws.readyState !== undefined && ws.readyState !== 1) return false
       ws.send(JSON.stringify(frame))
+      return true
     } catch {
-      // Ignore closed socket
+      return false
     }
   }
 
@@ -699,12 +783,7 @@ export class CrewHub {
       return
     }
     if (ws.data.kind === "agent" && ws.data.agentName) {
-      const name = ws.data.agentName
-      if (this.agentSockets.get(name) === ws) {
-        this.agentSockets.delete(name)
-        await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
-        await this.broadcastAgents()
-      }
+      await this.purgeAgentSocket(ws.data.agentName, ws)
     }
   }
 
@@ -758,6 +837,11 @@ export class CrewHub {
         ws.data.kind = "agent"
         ws.data.agentName = name
         this.agentSockets.set(name, ws)
+        this.lastPongAt.set(name, Date.now())
+
+        const existing = (await this.store.listAgents()).find((a) => a.name === name)
+        const effectiveModel = existing?.model || frame.model || ""
+        const effectiveReasoning: ReasoningEffort = existing?.reasoningEffort || frame.reasoningEffort || "default"
 
         const info: AgentInfo = {
           name,
@@ -769,15 +853,34 @@ export class CrewHub {
           activeTool: null,
           pingMs: 0,
           authStatus: frame.authStatus ?? "unknown",
+          model: effectiveModel,
+          reasoningEffort: effectiveReasoning,
+          availableModels: frame.availableModels ?? existing?.availableModels ?? [],
+          rateLimited: false,
+          lastError: null,
           lastSeen: Date.now(),
         }
         await this.store.upsertAgent(info)
         this.sendFrame(ws, { type: "registered", agent: info, maxHops: this.opts.maxHops })
+
+        // Sync persisted model/reasoning config down to the freshly connected agent
+        if (effectiveModel || effectiveReasoning !== "default") {
+          this.sendFrame(ws, {
+            type: "control",
+            action: "set_config",
+            model: effectiveModel,
+            reasoningEffort: effectiveReasoning,
+          })
+        }
+
         await this.broadcastAgents()
 
         // Drain any pending auto-wake dispatches queued while this agent was asleep!
         const pending = await this.store.drainPending(name)
+        const deliveredIds = new Set<number>()
         for (const item of pending) {
+          if (deliveredIds.has(item.messageId)) continue
+          deliveredIds.add(item.messageId)
           const msg = await this.store.getMessageById(item.messageId)
           if (msg) {
             await this.dispatchToConnectedAgent(name, item.channel, msg)
@@ -822,7 +925,19 @@ export class CrewHub {
       }
 
       case "agent_control": {
-        const target = this.agentSockets.get(frame.agent.toLowerCase())
+        const name = frame.agent.toLowerCase()
+        if (frame.action === "set_config") {
+          const model = String(frame.model ?? "").trim()
+          const reasoningEffort = normalizeReasoning(frame.reasoningEffort)
+          await this.store.setAgentConfig(name, model, reasoningEffort)
+          const target = this.agentSockets.get(name)
+          if (target) {
+            this.sendFrame(target, { type: "control", action: "set_config", model, reasoningEffort })
+          }
+          await this.broadcastAgents()
+          return
+        }
+        const target = this.agentSockets.get(name)
         if (target) {
           this.sendFrame(target, {
             type: "control",
@@ -859,11 +974,18 @@ export class CrewHub {
   }
 
   private async handleAgentFrame(agentName: string, frame: AgentToHubFrame): Promise<void> {
+    this.lastPongAt.set(agentName, Date.now())
+
     switch (frame.type) {
       case "agent_status": {
         await this.store.setAgentStatus(agentName, frame.status, frame.activeTool, {
           branch: frame.branch,
           authStatus: frame.authStatus,
+          model: frame.model,
+          reasoningEffort: frame.reasoningEffort,
+          availableModels: frame.availableModels,
+          rateLimited: frame.rateLimited,
+          lastError: frame.lastError,
         })
         await this.broadcastAgents()
         break
@@ -881,6 +1003,19 @@ export class CrewHub {
 
       case "agent_stream": {
         this.broadcastUi({ type: "stream", event: frame.event })
+        break
+      }
+
+      case "agent_error": {
+        // F3 Fix: deduplicate repeated usage-limit/ACP errors (5-min cooldown) and post as system notice
+        const dedupKey = `${agentName}:${frame.code}`
+        const now = Date.now()
+        const prev = this.lastErrorAnnounced.get(dedupKey) ?? 0
+        if (now - prev >= ERROR_DEDUP_MS) {
+          this.lastErrorAnnounced.set(dedupKey, now)
+          const label = frame.code === "rate_limit" ? "Rate/usage limit hit" : "ACP error"
+          await this.postSystemMessage(frame.channel, `@${agentName} — ${label}: ${frame.message.slice(0, 260)}`)
+        }
         break
       }
 
@@ -948,7 +1083,7 @@ export class CrewHub {
     const agents = await this.store.listAgents()
     const tasks = await this.store.listTasks()
     const files = await this.store.listFiles()
-    this.sendFrame(targetWs, {
+    const sent = this.sendFrame(targetWs, {
       type: "dispatch_prompt",
       channel,
       message: msg,
@@ -957,6 +1092,11 @@ export class CrewHub {
       tasks,
       files,
     })
+    if (!sent) {
+      // F1 Fix: dead/half-open socket — purge immediately so caller falls through to Auto-Wake!
+      await this.purgeAgentSocket(targetName, targetWs)
+      return false
+    }
     return true
   }
 
@@ -986,7 +1126,6 @@ export class CrewHub {
         }
       }
 
-      // If human posts in #main-board without any @mention, default-route to @boss
       if (targets.size === 0 && msg.senderType === "human") {
         const boss = allAgents.find((a) => a.role === "boss") ?? allSandboxes.find((s) => s.role === "boss")
         if (boss) targets.add(boss.name)
@@ -995,7 +1134,6 @@ export class CrewHub {
 
     if (targets.size === 0) return
 
-    // Anti-infinite-loop guard for agent-to-agent hops
     if (msg.senderType !== "human" && msg.hopCount >= this.opts.maxHops) {
       await this.postSystemMessage(
         msg.channel,
@@ -1008,7 +1146,6 @@ export class CrewHub {
       const sent = await this.dispatchToConnectedAgent(targetName, msg.channel, msg)
       if (sent) continue
 
-      // Target is offline — check if we have a Sandbox SSH config for Auto-Wake!
       const sb = await this.store.getSandbox(targetName)
       if (sb && sb.autoWake) {
         await this.store.enqueuePending(targetName, msg.channel, msg.id)
