@@ -5,6 +5,26 @@ export type TaskStatus = "queued" | "in_progress" | "pr_ready" | "done" | "block
 export type SshAuthMode = "none" | "key" | "password"
 export type ReasoningEffort = "default" | "low" | "medium" | "high" | "xhigh"
 
+export interface CrewSession {
+  slug: string
+  title: string
+  brief: string
+  repoUrl: string
+  previewUrl: string
+  archived: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface PreviewAsset {
+  sessionSlug: string
+  path: string
+  mimeType: string
+  sizeBytes: number
+  dataBase64: string
+  updatedAt: number
+}
+
 export interface AgentInfo {
   name: string
   role: AgentRole
@@ -13,6 +33,7 @@ export interface AgentInfo {
   branch: string
   host: string
   activeTool: string | null
+  activeChannels?: string[]
   pingMs: number | null
   authStatus: AuthStatus
   model: string
@@ -46,6 +67,7 @@ export interface SharedFileMeta {
   mimeType: string
   sizeBytes: number
   uploadedBy: string
+  sessionSlug?: string
   createdAt: number
 }
 
@@ -73,6 +95,7 @@ export interface CrewTask {
   status: TaskStatus
   prUrl: string
   notes: string
+  sessionSlug?: string
   updatedAt: number
 }
 
@@ -106,6 +129,7 @@ export type AgentToHubFrame =
       type: "agent_status"
       status: AgentStatus
       activeTool: string | null
+      activeChannels?: string[]
       branch?: string
       authStatus?: AuthStatus
       model?: string
@@ -149,6 +173,7 @@ export type HubToAgentFrame =
   | {
       type: "dispatch_prompt"
       channel: string
+      session?: CrewSession
       message: ChatMessage
       recentContext: ChatMessage[]
       agents: AgentInfo[]
@@ -173,6 +198,7 @@ export type HubToUiFrame =
   | {
       type: "snapshot"
       channels: string[]
+      sessions: CrewSession[]
       agents: AgentInfo[]
       sandboxes: SandboxConfig[]
       messagesByChannel: Record<string, ChatMessage[]>
@@ -181,6 +207,10 @@ export type HubToUiFrame =
       secrets: SecretMeta[]
       maxHops: number
       dbKind: "sqlite" | "postgres"
+    }
+  | {
+      type: "sessions"
+      sessions: CrewSession[]
     }
   | {
       type: "message"
@@ -247,11 +277,31 @@ export type UiToHubFrame =
       id: string
     }
 
+/**
+ * Smart mention parser:
+ * Ignores @mentions inside fenced code blocks, inline backticks, Markdown table rows,
+ * and email addresses so passive status tables or code snippets never accidentally wake workers.
+ */
 export function extractMentions(content: string): string[] {
-  const matches = content.matchAll(/@([a-zA-Z0-9_-]+)/g)
+  const sanitized = content
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`\n]+`/g, " ")
+    .replace(/^\s*\|.*$/gm, " ")
+
+  const matches = sanitized.matchAll(/(?:^|[^a-zA-Z0-9_./])@([a-zA-Z0-9_-]+)/g)
   const seen = new Set<string>()
   for (const m of matches) {
     seen.add(m[1].toLowerCase())
   }
   return Array.from(seen)
+}
+
+export function slugifySession(input: string): string {
+  const slug = input
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+  return slug || `session-${Date.now().toString(36)}`
 }

@@ -1,7 +1,7 @@
 import { execSync } from "child_process"
-import { readFileSync } from "fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
 import { hostname } from "os"
-import { join } from "path"
+import { dirname, join } from "path"
 import { ACPClient, findOpencodeBinary, type ACPToolEvent } from "./acp-client"
 import type {
   AgentInfo,
@@ -9,11 +9,14 @@ import type {
   AgentToHubFrame,
   AuthStatus,
   ChatMessage,
+  CrewSession,
   CrewTask,
   HubToAgentFrame,
   ReasoningEffort,
   SharedFileMeta,
 } from "./protocol"
+
+type DispatchFrame = Extract<HubToAgentFrame, { type: "dispatch_prompt" }>
 
 export interface AgentDaemonOptions {
   name: string
@@ -26,6 +29,7 @@ export interface AgentDaemonOptions {
   autoApprove?: boolean
   model?: string
   reasoningEffort?: ReasoningEffort
+  maxConcurrentSessions?: number
 }
 
 function detectGitBranch(cwd: string): string {
@@ -99,9 +103,10 @@ export class CrewAgentDaemon {
   private reconnectDelayMs = 1000
   private clientsByChannel = new Map<string, ACPClient>()
   private primedChannels = new Set<string>()
-  private queue: Array<Extract<HubToAgentFrame, { type: "dispatch_prompt" }>> = []
-  private busy = false
-  private currentChannel: string | null = null
+  private channelQueues = new Map<string, DispatchFrame[]>()
+  private activeChannels = new Set<string>()
+  private activeToolsByChannel = new Map<string, string>()
+  private maxConcurrentSessions: number
   private rolePrompt: string
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private currentModel: string
@@ -116,6 +121,8 @@ export class CrewAgentDaemon {
     this.rolePrompt = loadRolePrompt(this.opts.role, this.opts.name)
     this.currentModel = opts.model ?? process.env.OPENCODE_MODEL ?? ""
     this.currentReasoning = opts.reasoningEffort ?? "default"
+    const rawCap = opts.maxConcurrentSessions ?? Number(process.env.OPENCREW_MAX_CONCURRENT_SESSIONS || 2)
+    this.maxConcurrentSessions = Number.isFinite(rawCap) ? Math.max(1, Math.min(4, Math.floor(rawCap))) : 2
   }
 
   start(): void {
@@ -125,7 +132,7 @@ export class CrewAgentDaemon {
 
     // While actively working, ping Render /api/health every 4 minutes so free-tier hub never sleeps mid-task
     this.keepaliveTimer = setInterval(() => {
-      if (!this.busy) return
+      if (this.activeChannels.size === 0) return
       const httpBase = this.normalizeHttpUrl(this.opts.hubUrl)
       fetch(`${httpBase}/api/health`).catch(() => {})
     }, 4 * 60 * 1000)
@@ -142,6 +149,9 @@ export class CrewAgentDaemon {
     }
     this.clientsByChannel.clear()
     this.primedChannels.clear()
+    this.channelQueues.clear()
+    this.activeChannels.clear()
+    this.activeToolsByChannel.clear()
     if (this.ws) {
       try {
         this.ws.close()
@@ -165,6 +175,115 @@ export class CrewAgentDaemon {
     if (trimmed.startsWith("https://")) return `wss://${trimmed.slice(8)}/ws`
     if (trimmed.endsWith("/ws")) return trimmed
     return `${trimmed}/ws`
+  }
+
+  private resolveSessionCwd(channel: string): string {
+    if (!channel || channel === "main-board" || channel.startsWith("dm:")) {
+      try {
+        mkdirSync(this.opts.cwd, { recursive: true })
+      } catch {}
+      return this.opts.cwd
+    }
+    const safeSlug = channel.replace(/[^a-z0-9_-]/gi, "-").toLowerCase()
+    const sessionDir = join(dirname(this.opts.cwd), "sessions", safeSlug)
+    try {
+      mkdirSync(sessionDir, { recursive: true })
+    } catch {}
+    return sessionDir
+  }
+
+  /**
+   * Keeps an up-to-date OpenCrew capability block inside <sessionCwd>/AGENTS.md
+   * so OpenCode AND any internal sub-agents it spawns natively know all crew tools,
+   * isolated-disk rules, sub-agent delegation guidance, and Live Preview commands.
+   */
+  private syncWorkspaceAgentsMd(channel: string, cwd: string, session?: CrewSession): void {
+    // Only write inside real project/session workspaces (skip if mock ACP test without writable dir)
+    if (this.opts.acpCommand && this.opts.acpCommand !== "opencode") return
+    try {
+      const filePath = join(cwd, "AGENTS.md")
+      const startMarker = "<!-- OPENCREW:CONTEXT:START -->"
+      const endMarker = "<!-- OPENCREW:CONTEXT:END -->"
+      const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
+      const slug = channel.startsWith("dm:") ? "main-board" : channel
+
+      const block = [
+        startMarker,
+        `# OpenCrew Sandbox Context (@${this.opts.name} — ${this.opts.role})`,
+        ``,
+        `- **Agent:** \`@${this.opts.name}\` (${this.opts.role})`,
+        `- **Session:** \`${slug}\`${session?.title ? ` — ${session.title}` : ""}`,
+        `- **Workspace:** \`${cwd}\``,
+        session?.repoUrl ? `- **Repo URL:** ${session.repoUrl}` : null,
+        session?.previewUrl ? `- **Current Preview:** ${session.previewUrl}` : null,
+        session?.brief ? `- **Session Brief:** ${session.brief}` : null,
+        ``,
+        `## Sandbox & Sub-Agent Capabilities`,
+        `- You run in an **isolated Linux sandbox** (separate disk & network from other crew sandboxes). Other agents CANNOT see your local uncommitted files.`,
+        `- **Internal Sub-Agents:** You can natively spawn OpenCode sub-agents (\`task\` / explore / general) inside this sandbox to parallelize codebase exploration, independent module implementation, or QA/review without bloating main context.`,
+        `- **Handoffs:** Share code via Git branches (\`crew/<task-id>\`) or upload bundles/artifacts to the Shared File Vault.`,
+        ``,
+        `## OpenCrew Hub Commands (env vars \`OPENCREW_HUB\`, \`OPENCREW_TOKEN\`, \`OPENCREW_SESSION\` are pre-set)`,
+        `- **Upload to File Vault:** \`curl -fsSL -X POST -H "Authorization: Bearer $OPENCREW_TOKEN" -F "file=@<path>" -F "uploadedBy=${this.opts.name}" -F "sessionSlug=${slug}" "${httpHub}/api/files"\``,
+        `- **Download from File Vault:** \`curl -fsSL -H "Authorization: Bearer $OPENCREW_TOKEN" "${httpHub}/api/files/<id>/download" -o <filename>\``,
+        `- **Publish Static Live Preview (dist/):** \`tar -czf /tmp/preview.tar.gz -C dist . && curl -fsSL -X POST -H "Authorization: Bearer $OPENCREW_TOKEN" -F "bundle=@/tmp/preview.tar.gz" "${httpHub}/api/sessions/${slug}/preview"\``,
+        `- **Publish Single HTML Preview:** \`curl -fsSL -X POST -H "Authorization: Bearer $OPENCREW_TOKEN" -F "file=@index.html" "${httpHub}/api/sessions/${slug}/preview"\``,
+        `- **Task Board Marker:** \`[TASK id=task-1 title="..." assignee=${this.opts.name} branch=crew/x status=in_progress]\``,
+        `- **External Preview Marker:** \`[PREVIEW url="https://..."]\``,
+        `- **Mention Discipline:** Never put \`@agent\` inside status tables or passive summaries; use plain names unless actively dispatching work.`,
+        endMarker,
+      ]
+        .filter((line) => line !== null)
+        .join("\n")
+
+      let existing = ""
+      if (existsSync(filePath)) {
+        existing = readFileSync(filePath, "utf8")
+      }
+      const startIdx = existing.indexOf(startMarker)
+      const endIdx = existing.indexOf(endMarker)
+      let nextContent: string
+      if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+        nextContent = existing.slice(0, startIdx) + block + existing.slice(endIdx + endMarker.length)
+      } else if (existing.trim().length > 0) {
+        nextContent = `${existing.trimEnd()}\n\n${block}\n`
+      } else {
+        nextContent = `${block}\n`
+      }
+      if (nextContent !== existing) {
+        writeFileSync(filePath, nextContent, "utf8")
+      }
+    } catch {
+      // Non-fatal if workspace is read-only
+    }
+  }
+
+  private emitStatusSummary(extra?: {
+    branch?: string
+    rateLimited?: boolean
+    lastError?: string | null
+    includeModels?: boolean
+  }): void {
+    const activeList = Array.from(this.activeChannels)
+    const isWorking = activeList.length > 0
+    const firstTool = isWorking
+      ? Array.from(this.activeToolsByChannel.entries())
+          .map(([ch, tool]) => (activeList.length > 1 ? `[#${ch}] ${tool}` : tool))
+          .join(" | ") || "thinking"
+      : null
+
+    this.send({
+      type: "agent_status",
+      status: isWorking ? "working" : "idle",
+      activeTool: firstTool,
+      activeChannels: activeList,
+      branch: extra?.branch ?? detectGitBranch(this.opts.cwd),
+      model: this.currentModel,
+      reasoningEffort: this.currentReasoning,
+      ...(extra?.includeModels ? { availableModels: this.availableModels } : {}),
+      ...(extra?.rateLimited !== undefined ? { rateLimited: extra.rateLimited } : {}),
+      ...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {}),
+    })
   }
 
   private connectWs(): void {
@@ -232,21 +351,14 @@ export class CrewAgentDaemon {
       }
     }
 
-    this.send({
-      type: "agent_status",
-      status: this.busy ? "working" : "idle",
-      activeTool: this.busy ? "running" : null,
-      model: this.currentModel,
-      reasoningEffort: this.currentReasoning,
-      availableModels: this.availableModels,
-    })
+    this.emitStatusSummary({ includeModels: true })
   }
 
   private handleHubFrame(frame: HubToAgentFrame): void {
     switch (frame.type) {
       case "registered": {
         console.log(
-          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, branch=${frame.agent.branch || "none"}, auth=${frame.agent.authStatus}, model=${frame.agent.model || "default"})`,
+          `[agent:${this.opts.name}] Online as ${frame.agent.role} (cwd=${frame.agent.cwd}, maxConcurrent=${this.maxConcurrentSessions}, auth=${frame.agent.authStatus}, model=${frame.agent.model || "default"})`,
         )
         if (frame.agent.model) this.currentModel = frame.agent.model
         if (frame.agent.reasoningEffort) this.currentReasoning = frame.agent.reasoningEffort
@@ -266,9 +378,12 @@ export class CrewAgentDaemon {
           return
         }
         if (frame.action === "cancel") {
-          const target = frame.channel ?? this.currentChannel
-          if (target) {
-            this.clientsByChannel.get(target)?.cancel()
+          if (frame.channel) {
+            this.clientsByChannel.get(frame.channel)?.cancel()
+          } else {
+            for (const ch of this.activeChannels) {
+              this.clientsByChannel.get(ch)?.cancel()
+            }
           }
           return
         }
@@ -288,20 +403,23 @@ export class CrewAgentDaemon {
         break
       }
       case "dispatch_prompt": {
-        this.queue.push(frame)
-        void this.drainQueue()
+        const list = this.channelQueues.get(frame.channel) ?? []
+        list.push(frame)
+        this.channelQueues.set(frame.channel, list)
+        this.scheduleQueues()
         break
       }
     }
   }
 
-  private getOrCreateClient(channel: string): ACPClient {
+  private getOrCreateClient(channel: string, sessionCwd: string): ACPClient {
     let client = this.clientsByChannel.get(channel)
     if (!client) {
       const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
       const acpArgs = this.opts.acpArgs ? [...this.opts.acpArgs] : ["acp"]
+      const sessionSlug = channel.startsWith("dm:") ? "main-board" : channel
       client = new ACPClient({
-        cwd: this.opts.cwd,
+        cwd: sessionCwd,
         command: this.opts.acpCommand,
         args: acpArgs,
         autoApprove: this.opts.autoApprove ?? true,
@@ -310,6 +428,7 @@ export class CrewAgentDaemon {
           OPENCREW_HUB: httpHub,
           OPENCREW_TOKEN: this.opts.token,
           OPENCREW_AGENT: this.opts.name,
+          OPENCREW_SESSION: sessionSlug,
           ...(this.currentModel ? { OPENCODE_MODEL: this.currentModel } : {}),
           ...(this.currentReasoning !== "default" ? { OPENCODE_REASONING_EFFORT: this.currentReasoning } : {}),
         },
@@ -322,14 +441,27 @@ export class CrewAgentDaemon {
     return client
   }
 
-  private buildPrompt(frame: Extract<HubToAgentFrame, { type: "dispatch_prompt" }>): string {
+  private buildPrompt(frame: DispatchFrame, sessionCwd: string): string {
     const isFirstTurn = !this.primedChannels.has(frame.channel)
     const parts: string[] = []
     const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
+    const sessionSlug = frame.channel.startsWith("dm:") ? "main-board" : frame.channel
 
     if (isFirstTurn) {
       parts.push(this.rolePrompt)
-      parts.push(`Workspace directory: ${this.opts.cwd}\nHub URL: ${httpHub} (env vars OPENCREW_HUB and OPENCREW_TOKEN are set for Shared File Vault curl access)`)
+      const sessionMeta = [
+        `Session: #${sessionSlug}${frame.session?.title ? ` (${frame.session.title})` : ""}`,
+        `Workspace directory: ${sessionCwd}`,
+        `Hub URL: ${httpHub} (env vars OPENCREW_HUB, OPENCREW_TOKEN, OPENCREW_SESSION are set)`,
+        frame.session?.repoUrl ? `Session Repo URL: ${frame.session.repoUrl}` : null,
+        frame.session?.previewUrl ? `Current Live Preview: ${frame.session.previewUrl}` : null,
+        frame.session?.brief ? `Session Brief:\n${frame.session.brief}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+      parts.push(sessionMeta)
+    } else if (frame.session?.brief) {
+      parts.push(`[Session #${sessionSlug} Brief]: ${frame.session.brief}`)
     }
 
     if (this.currentReasoning && this.currentReasoning !== "default") {
@@ -344,21 +476,27 @@ export class CrewAgentDaemon {
     }
 
     const roster = frame.agents
-      .map((a: AgentInfo) => `- @${a.name} (${a.role}, status=${a.status}${a.rateLimited ? ", RATE_LIMITED" : ""}, model=${a.model || "default"}, branch=${a.branch || "none"})`)
+      .map((a: AgentInfo) => {
+        const chTag = a.activeChannels && a.activeChannels.length > 0 ? `, active=[${a.activeChannels.join(",")}]` : ""
+        return `- ${a.name} (${a.role}, status=${a.status}${chTag}${a.rateLimited ? ", RATE_LIMITED" : ""}, model=${a.model || "default"}, branch=${a.branch || "none"})`
+      })
       .join("\n")
-    parts.push(`Connected fleet:\n${roster}`)
+    parts.push(`Connected fleet (plain names — use @name ONLY when dispatching active work):\n${roster}`)
 
     if (frame.tasks.length > 0) {
       const taskLines = frame.tasks
-        .map((t: CrewTask) => `- [${t.id}] ${t.title} | assignee=@${t.assignee || "unassigned"} | branch=${t.branch || "-"} | status=${t.status}`)
+        .map((t: CrewTask) => `- [${t.id}] ${t.title} | assignee=${t.assignee || "unassigned"} | branch=${t.branch || "-"} | status=${t.status}`)
         .join("\n")
-      parts.push(`Current Task Board:\n${taskLines}`)
+      parts.push(`Session Task Board:\n${taskLines}`)
     }
 
     if (frame.files && frame.files.length > 0) {
       const fileLines = frame.files
         .slice(0, 15)
-        .map((f: SharedFileMeta) => `- [${f.id}] ${f.filename} (${Math.ceil(f.sizeBytes / 1024)} KB, by ${f.uploadedBy}) -> curl -H "Authorization: Bearer $OPENCREW_TOKEN" "$OPENCREW_HUB/api/files/${f.id}/download" -o "${f.filename}"`)
+        .map(
+          (f: SharedFileMeta) =>
+            `- [vault:${f.id}] ${f.filename} (${Math.ceil(f.sizeBytes / 1024)} KB, by ${f.uploadedBy}) -> curl -fsSL -H "Authorization: Bearer $OPENCREW_TOKEN" "$OPENCREW_HUB/api/files/${f.id}/download" -o "${f.filename}"`,
+        )
         .join("\n")
       parts.push(`Shared File Vault:\n${fileLines}`)
     }
@@ -377,48 +515,48 @@ export class CrewAgentDaemon {
     return parts.join("\n\n")
   }
 
-  private async drainQueue(): Promise<void> {
-    if (this.busy) return
-    const next = this.queue.shift()
-    if (!next) return
+  private scheduleQueues(): void {
+    if (this.stopped) return
+    for (const [channel, queue] of this.channelQueues.entries()) {
+      if (this.activeChannels.size >= this.maxConcurrentSessions) break
+      if (this.activeChannels.has(channel)) continue
+      if (queue.length === 0) continue
+      const next = queue.shift()!
+      void this.runChannelTurn(channel, next)
+    }
+  }
 
-    this.busy = true
-    this.currentChannel = next.channel
-    const streamId = `${this.opts.name}-${Date.now()}`
-    const client = this.getOrCreateClient(next.channel)
+  private async runChannelTurn(channel: string, next: DispatchFrame): Promise<void> {
+    this.activeChannels.add(channel)
+    this.activeToolsByChannel.set(channel, "thinking")
 
-    this.send({
-      type: "agent_status",
-      status: "working",
-      activeTool: "thinking",
-      branch: detectGitBranch(this.opts.cwd),
-      model: this.currentModel,
-      reasoningEffort: this.currentReasoning,
-    })
+    const sessionCwd = this.resolveSessionCwd(channel)
+    this.syncWorkspaceAgentsMd(channel, sessionCwd, next.session)
+
+    const streamId = `${this.opts.name}-${channel}-${Date.now()}`
+    const client = this.getOrCreateClient(channel, sessionCwd)
+
+    this.emitStatusSummary({ branch: detectGitBranch(sessionCwd) })
     this.send({
       type: "agent_stream",
-      event: { channel: next.channel, agent: this.opts.name, streamId, kind: "start" },
+      event: { channel, agent: this.opts.name, streamId, kind: "start" },
     })
 
     const onChunk = (text: string) => {
       this.send({
         type: "agent_stream",
-        event: { channel: next.channel, agent: this.opts.name, streamId, kind: "chunk", text },
+        event: { channel, agent: this.opts.name, streamId, kind: "chunk", text },
       })
     }
 
     const onTool = (tool: ACPToolEvent) => {
       const badge = tool.detail ? `${tool.toolName}: ${tool.detail}` : tool.toolName
-      this.send({
-        type: "agent_status",
-        status: "working",
-        activeTool: tool.status === "completed" ? "thinking" : badge,
-        branch: detectGitBranch(this.opts.cwd),
-      })
+      this.activeToolsByChannel.set(channel, tool.status === "completed" ? "thinking" : badge)
+      this.emitStatusSummary({ branch: detectGitBranch(sessionCwd) })
       this.send({
         type: "agent_stream",
         event: {
-          channel: next.channel,
+          channel,
           agent: this.opts.name,
           streamId,
           kind: "tool",
@@ -436,9 +574,9 @@ export class CrewAgentDaemon {
       if (this.currentModel) await client.setModel(this.currentModel)
       if (this.currentReasoning !== "default") await client.setReasoningEffort(this.currentReasoning)
 
-      const promptText = this.buildPrompt(next)
+      const promptText = this.buildPrompt(next, sessionCwd)
       const reply = await client.prompt(promptText)
-      this.primedChannels.add(next.channel)
+      this.primedChannels.add(channel)
 
       if (client.availableModels.length > 0) {
         this.availableModels = Array.from(new Set([...client.availableModels, ...this.availableModels])).slice(0, 60)
@@ -446,24 +584,23 @@ export class CrewAgentDaemon {
 
       this.send({
         type: "agent_stream",
-        event: { channel: next.channel, agent: this.opts.name, streamId, kind: "end" },
+        event: { channel, agent: this.opts.name, streamId, kind: "end" },
       })
 
       if (reply) {
         this.send({
           type: "agent_message",
-          channel: next.channel,
+          channel,
           content: reply,
           hopCount: next.message.hopCount + 1,
         })
       }
 
-      this.send({
-        type: "agent_status",
-        status: "idle",
-        activeTool: null,
-        branch: detectGitBranch(this.opts.cwd),
-        availableModels: this.availableModels,
+      this.activeChannels.delete(channel)
+      this.activeToolsByChannel.delete(channel)
+      this.emitStatusSummary({
+        branch: detectGitBranch(sessionCwd),
+        includeModels: true,
         rateLimited: false,
         lastError: null,
       })
@@ -473,32 +610,28 @@ export class CrewAgentDaemon {
 
       this.send({
         type: "agent_stream",
-        event: { channel: next.channel, agent: this.opts.name, streamId, kind: "error", text: msg },
+        event: { channel, agent: this.opts.name, streamId, kind: "error", text: msg },
       })
-      // Emit structured agent_error so Hub deduplicates storms and posts as system notice (not chatter-triggering agent_message)
       this.send({
         type: "agent_error",
-        channel: next.channel,
+        channel,
         code: rateLimited ? "rate_limit" : "acp_error",
         message: msg,
       })
-      // Return cleanly to idle (never permanently wedged in error!) while exposing rateLimited + lastError telemetry
-      this.send({
-        type: "agent_status",
-        status: "idle",
-        activeTool: null,
-        branch: detectGitBranch(this.opts.cwd),
+
+      this.activeChannels.delete(channel)
+      this.activeToolsByChannel.delete(channel)
+      this.emitStatusSummary({
+        branch: detectGitBranch(sessionCwd),
         rateLimited,
         lastError: msg.slice(0, 200),
       })
     } finally {
       client.off("chunk", onChunk)
       client.off("tool", onTool)
-      this.busy = false
-      this.currentChannel = null
-      if (this.queue.length > 0) {
-        void this.drainQueue()
-      }
+      this.activeChannels.delete(channel)
+      this.activeToolsByChannel.delete(channel)
+      this.scheduleQueues()
     }
   }
 }

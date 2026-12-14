@@ -52,11 +52,11 @@ function parseFlags(argv: string[]): Record<string, string | boolean> {
 }
 
 function printHelp(): void {
-  console.log(`OpenCrew v2.1 — Render-hosted multi-sandbox ACP control plane for OpenCode crews
+  console.log(`OpenCrew v3.0 — Multi-Session ACP Mission Control for OpenCode Crews
 
 Usage:
   bun run hub   [--port 3100] [--host 0.0.0.0] [--token <secret>] [--password <pass>] [--db ./data/crew.db] [--max-hops 6]
-  bun run agent [--name <name>] [--role <boss|worker>] [--hub <url>] [--cwd <dir>] [--safe-mode]
+  bun run agent [--name <name>] [--role <boss|worker>] [--hub <url>] [--cwd <dir>] [--max-concurrent 2] [--safe-mode]
                 (reads OPENCREW_TOKEN / OPENCREW_HUB / OPENCREW_NAME / OPENCREW_ROLE / OPENCREW_CWD from .env automatically)
 `)
 }
@@ -93,7 +93,7 @@ if (cmd === "hub") {
   })
 
   const info = await hub.start()
-  console.log(`\nOpenCrew v2.1 Hub running at ${info.url} (storage=${info.dbKind})`)
+  console.log(`\nOpenCrew v3.0 Hub running at ${info.url} (storage=${info.dbKind})`)
 
   const shutdown = async () => {
     await hub.stop()
@@ -110,6 +110,9 @@ if (cmd === "hub") {
   const acpCommand = flags["acp-cmd"] ? String(flags["acp-cmd"]) : undefined
   const acpArgs = flags["acp-args"] ? String(flags["acp-args"]).split(" ") : undefined
   const autoApprove = !flags["safe-mode"]
+  const maxConcurrentSessions = flags["max-concurrent"]
+    ? Number(flags["max-concurrent"])
+    : Number(process.env.OPENCREW_MAX_CONCURRENT_SESSIONS || 2)
 
   if (!name || !token) {
     console.error("Error: OPENCREW_NAME and OPENCREW_TOKEN (via .env or flags) are required.")
@@ -129,6 +132,7 @@ if (cmd === "hub") {
     acpCommand,
     acpArgs,
     autoApprove,
+    maxConcurrentSessions,
   })
   daemon.start()
 

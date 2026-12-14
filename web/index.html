@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenCrew — Mission Control</title>
+  <title>OpenCrew v3 — Mission Control</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #090a0c;
-      --surface: #111317;
-      --surface-2: #171a20;
-      --surface-3: #1e222a;
-      --border: #242830;
-      --border-strong: #323844;
-      --text: #eceff4;
-      --text-2: #a0a8b8;
-      --text-3: #6b7280;
+      --bg: #08090b;
+      --surface: #101216;
+      --surface-2: #161920;
+      --surface-3: #1d212a;
+      --border: #232730;
+      --border-strong: #343a47;
+      --text: #eef1f6;
+      --text-2: #9ea7b8;
+      --text-3: #646d7e;
       --accent: #3b82f6;
       --accent-dim: rgba(59, 130, 246, 0.14);
       --green: #10b981;
@@ -32,14 +32,19 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13.5px; line-height: 1.48; -webkit-font-smoothing: antialiased; }
     button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
     button { cursor: pointer; border: 1px solid transparent; background: none; transition: background 0.12s, border-color 0.12s, color 0.12s; }
     code, pre, .mono { font-family: var(--font-mono); }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .pulse { animation: pulse 1.4s ease-in-out infinite; }
 
     /* Login */
     #login-screen {
@@ -48,10 +53,10 @@
       background: var(--bg); padding: 20px;
     }
     .login-card {
-      width: 100%; max-width: 380px; background: var(--surface);
+      width: 100%; max-width: 390px; background: var(--surface);
       border: 1px solid var(--border); border-radius: 8px; padding: 28px;
     }
-    .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
     .brand-mark {
       width: 28px; height: 28px; border-radius: 6px;
       background: var(--text); color: var(--bg);
@@ -59,8 +64,8 @@
     }
     .login-card h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
     .login-card p { color: var(--text-2); font-size: 12.5px; margin-bottom: 20px; }
-    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-    .field label { font-size: 11px; font-weight: 500; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
+    .field label { font-size: 10.5px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; }
     .input, select.input, textarea.input {
       background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 7px 10px; color: var(--text); outline: none; width: 100%;
@@ -71,7 +76,7 @@
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      padding: 7px 12px; border-radius: var(--radius); font-weight: 500; font-size: 12.5px;
+      padding: 6px 11px; border-radius: var(--radius); font-weight: 500; font-size: 12.5px;
       border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
       white-space: nowrap;
     }
@@ -81,12 +86,13 @@
     .btn-primary:hover { background: #d8dee9; border-color: #d8dee9; }
     .btn-accent { background: var(--accent-dim); color: #93c5fd; border-color: rgba(59,130,246,0.35); }
     .btn-accent:hover { background: rgba(59,130,246,0.22); }
+    .btn-green { background: var(--green-dim); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
     .btn-danger { background: var(--red-dim); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
     .btn-danger:hover { background: rgba(239,68,68,0.24); }
     .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+    .btn-xs { padding: 2px 6px; font-size: 10.5px; }
     .btn-full { width: 100%; padding: 9px 14px; }
 
-    /* Segmented Reasoning Control */
     .seg-group {
       display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 2px; gap: 2px;
@@ -110,6 +116,7 @@
     }
     .topbar-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+    .version-tag { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--border); }
     .nav-tabs { display: flex; align-items: center; gap: 2px; }
     .nav-tab {
       padding: 6px 11px; border-radius: var(--radius); color: var(--text-2); font-size: 12.5px; font-weight: 500;
@@ -138,43 +145,55 @@
     .view { display: none; width: 100%; height: 100%; min-height: 0; }
     .view.active { display: flex; }
 
-    /* Command View */
+    /* Sidebar */
     .sidebar {
-      width: 232px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+      width: 244px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
       display: flex; flex-direction: column; overflow-y: auto; padding: 12px 8px; gap: 16px;
+    }
+    .sidebar-section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 8px 6px;
     }
     .sidebar-section-title {
       font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
-      color: var(--text-3); padding: 0 8px 6px;
+      color: var(--text-3);
     }
     .chan-btn {
-      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
       padding: 7px 8px; border-radius: var(--radius); color: var(--text-2); text-align: left; font-size: 12.5px;
     }
     .chan-btn:hover { background: var(--surface-2); color: var(--text); }
-    .chan-btn.active { background: var(--surface-3); color: var(--text); font-weight: 500; }
-    .chan-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .chan-btn.active { background: var(--surface-3); color: var(--text); font-weight: 500; border-color: var(--border); }
+    .chan-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
     .chan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rtt-mini { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+    .chan-meta { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .rtt-mini { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+    .mini-pill {
+      font-family: var(--font-mono); font-size: 9.5px; padding: 1px 4px; border-radius: 3px;
+      background: var(--accent-dim); color: #93c5fd; border: 1px solid rgba(59,130,246,0.3);
+    }
+    .mini-pill-green { background: var(--green-dim); color: #6ee7b7; border-color: rgba(16,185,129,0.3); }
 
+    /* Center Chat Column */
     .chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
     .chat-header {
-      min-height: 46px; flex-shrink: 0; border-bottom: 1px solid var(--border);
+      min-height: 48px; flex-shrink: 0; border-bottom: 1px solid var(--border);
       padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-      background: var(--bg);
+      background: var(--surface);
     }
+    .chat-title-wrap { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
     .chat-title { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
-    .chat-sub { font-size: 11.5px; color: var(--text-3); font-family: var(--font-mono); }
+    .chat-sub { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
 
     .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .msg {
-      display: flex; flex-direction: column; gap: 4px;
-      padding: 10px 12px; border-radius: var(--radius);
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 11px 14px; border-radius: var(--radius);
       border: 1px solid var(--border); background: var(--surface);
-      max-width: 920px;
+      max-width: 960px;
     }
-    .msg.human { border-color: rgba(59,130,246,0.3); background: rgba(59,130,246,0.06); align-self: flex-end; width: min(760px, 92%); }
-    .msg.system { background: transparent; border-style: dashed; border-color: var(--border); color: var(--text-2); font-size: 12px; padding: 7px 10px; }
+    .msg.human { border-color: rgba(59,130,246,0.32); background: rgba(59,130,246,0.06); align-self: flex-end; width: min(760px, 92%); }
+    .msg.system { background: transparent; border-style: dashed; border-color: var(--border); color: var(--text-2); font-size: 12px; padding: 7px 11px; }
     .msg.stream { border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.04); }
     .msg-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
     .msg-sender { font-weight: 600; font-family: var(--font-mono); }
@@ -183,10 +202,62 @@
     .msg-sender.human { color: var(--text); }
     .msg-sender.system { color: var(--amber); }
     .msg-time { color: var(--text-3); font-family: var(--font-mono); font-size: 10.5px; }
-    .msg-body { white-space: pre-wrap; word-break: break-word; color: var(--text); font-size: 13px; }
+
+    /* Rich Markdown Typography */
+    .msg-body { word-break: break-word; color: var(--text); font-size: 13px; line-height: 1.55; display: flex; flex-direction: column; gap: 7px; }
+    .msg-body p { margin: 0; white-space: pre-wrap; }
+    .msg-body h1, .msg-body h2, .msg-body h3 { font-weight: 600; letter-spacing: -0.01em; margin-top: 4px; color: var(--text); }
+    .msg-body h1 { font-size: 15.5px; }
+    .msg-body h2 { font-size: 14px; }
+    .msg-body h3 { font-size: 13px; color: var(--text-2); }
+    .msg-body ul, .msg-body ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+    .msg-body blockquote { border-left: 2px solid var(--border-strong); padding-left: 10px; color: var(--text-2); }
+    .msg-body code.inline-code {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+      padding: 1px 5px; font-size: 12px; color: #e2e8f0;
+    }
     .msg-body .mention { color: #93c5fd; font-family: var(--font-mono); font-weight: 500; }
+    .msg-body a.md-link { color: #60a5fa; text-decoration: underline; text-underline-offset: 2px; }
+    .msg-body a.md-link:hover { color: #93c5fd; }
+
+    .code-block {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+    }
+    .code-block-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    }
+    .code-block pre {
+      padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.45; color: #dbe4f0;
+    }
+
+    .md-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+    .md-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .md-table th { background: var(--surface-2); color: var(--text-2); padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 600; font-size: 11px; }
+    .md-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); color: var(--text); }
+    .md-table tr:last-child td { border-bottom: none; }
+
+    .vault-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 4px;
+      background: var(--accent-dim); border: 1px solid rgba(59,130,246,0.35);
+      font-family: var(--font-mono); font-size: 11.5px; color: #93c5fd; text-decoration: none !important;
+    }
+    .vault-pill:hover { background: rgba(59,130,246,0.24); }
+    .vault-img-preview {
+      max-width: 340px; max-height: 220px; border-radius: var(--radius); border: 1px solid var(--border);
+      margin-top: 4px; display: block; object-fit: contain; background: var(--bg);
+    }
+
+    .marker-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 4px;
+      background: var(--surface-2); border: 1px solid var(--border-strong);
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
+    }
+    .marker-pill-preview { background: var(--green-dim); border-color: rgba(16,185,129,0.35); color: #6ee7b7; }
+
     .tool-pill {
-      display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 2px;
       padding: 3px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border);
       font-family: var(--font-mono); font-size: 11px; color: var(--amber); width: fit-content; max-width: 100%;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -210,17 +281,28 @@
     }
     .composer textarea:focus { border-color: var(--accent); }
 
-    /* Task Board */
-    .tasks-pane {
-      width: 300px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
-      display: flex; flex-direction: column; min-height: 0;
+    /* Right Dock: Task Board + Live Preview */
+    .right-dock {
+      width: 340px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0; transition: width 0.16s ease;
     }
-    .pane-header {
-      height: 46px; flex-shrink: 0; padding: 0 12px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px;
+    .right-dock.wide { width: 52%; min-width: 440px; }
+    .dock-header {
+      height: 48px; flex-shrink: 0; padding: 0 10px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
+    .dock-tabs { display: flex; gap: 3px; }
+    .dock-tab {
+      padding: 5px 9px; border-radius: var(--radius); font-size: 12px; font-weight: 500;
+      color: var(--text-2); display: inline-flex; align-items: center; gap: 5px;
+    }
+    .dock-tab:hover { color: var(--text); background: var(--surface-2); }
+    .dock-tab.active { color: var(--text); background: var(--surface-3); border-color: var(--border); }
+    .dock-body { flex: 1; min-height: 0; display: none; flex-direction: column; }
+    .dock-body.active { display: flex; }
+
     .tasks-filter-bar {
-      padding: 8px 10px 0; display: flex; gap: 4px;
+      padding: 8px 10px 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
     }
     .tasks-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     .task-card {
@@ -239,7 +321,27 @@
     .badge-done { background: var(--green-dim); color: #6ee7b7; border-color: rgba(16,185,129,0.3); }
     .badge-blocked { background: var(--red-dim); color: #fca5a5; border-color: rgba(239,68,68,0.3); }
     .task-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .task-meta a { color: #93c5fd; text-decoration: none; }
+
+    /* Live Preview Pane */
+    .preview-toolbar {
+      padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--bg);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .preview-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .preview-stage {
+      flex: 1; min-height: 0; background: #050608; overflow: auto;
+      display: flex; align-items: stretch; justify-content: center; padding: 10px;
+    }
+    .preview-frame {
+      border: 1px solid var(--border-strong); border-radius: 6px; background: #ffffff;
+      width: 100%; height: 100%; transition: width 0.16s ease;
+    }
+    .preview-frame.vp-tablet { width: 768px; max-width: 100%; }
+    .preview-frame.vp-mobile { width: 390px; max-width: 100%; }
+    .preview-empty {
+      margin: auto; text-align: center; max-width: 280px; color: var(--text-2);
+      display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 20px;
+    }
 
     /* Scrollable Views */
     .scroll-view {
@@ -249,9 +351,8 @@
     .view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .view-head h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
     .view-head p { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
-    .actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .actions-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
-    /* Global Model Control Bar */
     .model-bar {
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
       padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
@@ -259,7 +360,6 @@
     .model-bar-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .model-bar-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
 
-    /* Fleet Grid */
     .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
     .fleet-card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
@@ -278,7 +378,6 @@
     .runtime-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .fleet-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
-    /* Panels & Tables */
     .panel {
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px;
       display: flex; flex-direction: column; gap: 14px;
@@ -317,22 +416,22 @@
     #toast.show { opacity: 1; transform: translateY(0); }
 
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 150;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 150;
       display: none; align-items: center; justify-content: center; padding: 16px;
     }
     .modal-backdrop.open { display: flex; }
     .modal {
-      width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-strong);
+      width: 100%; max-width: 480px; background: var(--surface); border: 1px solid var(--border-strong);
       border-radius: 8px; padding: 20px; display: flex; flex-direction: column; gap: 14px;
     }
     .modal h3 { font-size: 14.5px; font-weight: 600; }
 
-    @media (max-width: 960px) {
-      .tasks-pane { display: none; }
+    @media (max-width: 1020px) {
+      .right-dock { display: none; }
       .split-2 { grid-template-columns: 1fr; }
     }
     @media (max-width: 700px) {
-      .sidebar { width: 170px; }
+      .sidebar { width: 175px; }
       .conn-pill .hide-sm { display: none; }
     }
   </style>
@@ -347,7 +446,7 @@
         <div class="brand-mark">OC</div>
         <div><h1>OpenCrew Mission Control</h1></div>
       </div>
-      <p>Sign in with your hub password to access the sandbox fleet, model &amp; reasoning controls, and encrypted vault.</p>
+      <p>Sign in with your hub password to access multi-session workspaces, Live Preview, fleet controls, and encrypted vault.</p>
       <div class="field">
         <label for="login-password">Hub Password</label>
         <input id="login-password" class="input" type="password" placeholder="Enter OPENCREW_PASSWORD" autocomplete="current-password" required />
@@ -364,6 +463,7 @@
         <div class="brand">
           <div class="brand-mark" style="width:22px;height:22px;font-size:11px;">OC</div>
           <span>OpenCrew</span>
+          <span class="version-tag">v3</span>
         </div>
         <nav class="nav-tabs">
           <button class="nav-tab active" data-view="command">Command</button>
@@ -388,20 +488,28 @@
       <section class="view active" id="view-command">
         <aside class="sidebar">
           <div>
-            <div class="sidebar-section-title">Channels</div>
-            <div id="channel-list"></div>
+            <div class="sidebar-section-head">
+              <span class="sidebar-section-title">Sessions</span>
+              <button class="btn btn-xs btn-accent" id="btn-new-session">+ New</button>
+            </div>
+            <div id="session-list"></div>
           </div>
           <div>
-            <div class="sidebar-section-title">Direct Messages</div>
+            <div class="sidebar-section-head">
+              <span class="sidebar-section-title">Direct Messages</span>
+            </div>
             <div id="dm-list"></div>
           </div>
         </aside>
 
         <div class="chat-col">
           <div class="chat-header">
-            <div class="chat-title">
-              <span id="active-channel-title">#main-board</span>
-              <span class="chat-sub" id="active-channel-sub"></span>
+            <div class="chat-title-wrap">
+              <div class="chat-title">
+                <span id="active-channel-title">#main-board</span>
+                <span id="active-session-badge"></span>
+              </div>
+              <div class="chat-sub" id="active-channel-sub"></div>
             </div>
             <div class="actions-row" id="channel-controls"></div>
           </div>
@@ -411,23 +519,60 @@
             <div class="composer-row">
               <input type="file" id="chat-file-input" style="display:none" />
               <button class="btn btn-sm" id="btn-chat-attach" title="Upload file to Shared Vault">+ File</button>
-              <textarea id="composer-input" rows="1" placeholder="Message #main-board (default routes to @boss; offline sandboxes auto-wake via SSH)..."></textarea>
+              <textarea id="composer-input" rows="1" placeholder="Message session (default routes to @boss; offline sandboxes auto-wake via SSH)..."></textarea>
               <button class="btn btn-primary" id="btn-send">Send</button>
             </div>
           </div>
         </div>
 
-        <aside class="tasks-pane">
-          <div class="pane-header">
-            <span>Task Board</span>
-            <button class="btn btn-sm" id="btn-new-task">+ Task</button>
+        <aside class="right-dock" id="right-dock">
+          <div class="dock-header">
+            <div class="dock-tabs">
+              <button class="dock-tab active" data-dock="tasks">Tasks <span class="nav-badge" id="dock-task-count">0</span></button>
+              <button class="dock-tab" data-dock="preview">Live Preview <span class="dot dot-muted" id="dock-preview-dot"></span></button>
+            </div>
+            <button class="btn btn-xs" id="btn-dock-wide" title="Toggle wide preview">⤢</button>
           </div>
-          <div class="tasks-filter-bar" id="task-filter-bar">
-            <button class="seg-btn active" data-tfilter="all">All</button>
-            <button class="seg-btn" data-tfilter="active">Active</button>
-            <button class="seg-btn" data-tfilter="done">Done</button>
+
+          <!-- Dock Tab 1: Task Board -->
+          <div class="dock-body active" id="dock-tasks">
+            <div class="tasks-filter-bar">
+              <div class="seg-group" id="task-filter-bar">
+                <button class="seg-btn active" data-tfilter="all">All</button>
+                <button class="seg-btn" data-tfilter="active">Active</button>
+                <button class="seg-btn" data-tfilter="done">Done</button>
+              </div>
+              <div class="actions-row" style="gap:4px;">
+                <button class="btn btn-xs" id="btn-task-scope" title="Toggle current session vs all sessions">Session</button>
+                <button class="btn btn-xs btn-accent" id="btn-new-task">+ Task</button>
+              </div>
+            </div>
+            <div class="tasks-list" id="tasks-list"></div>
           </div>
-          <div class="tasks-list" id="tasks-list"></div>
+
+          <!-- Dock Tab 2: Live Preview -->
+          <div class="dock-body" id="dock-preview">
+            <div class="preview-toolbar">
+              <div class="preview-row">
+                <div class="seg-group" id="preview-vp-group">
+                  <button class="seg-btn active" data-vp="desktop">Desktop</button>
+                  <button class="seg-btn" data-vp="tablet">768px</button>
+                  <button class="seg-btn" data-vp="mobile">390px</button>
+                </div>
+                <div class="actions-row" style="gap:4px;">
+                  <button class="btn btn-xs" id="btn-preview-reload" title="Reload preview">↻</button>
+                  <a class="btn btn-xs" id="btn-preview-open" href="#" target="_blank" rel="noopener noreferrer">Open ↗</a>
+                  <input type="file" id="preview-upload-input" accept=".html,.htm,.gz,.tgz" style="display:none" />
+                  <button class="btn btn-xs btn-accent" id="btn-preview-upload" title="Upload index.html or dist.tar.gz">Upload</button>
+                </div>
+              </div>
+              <div class="preview-row">
+                <input class="input input-sm mono" id="preview-url-input" placeholder="/preview/<slug>/ or https://..." style="flex:1;" />
+                <button class="btn btn-xs" id="btn-preview-set-url">Set</button>
+              </div>
+            </div>
+            <div class="preview-stage" id="preview-stage"></div>
+          </div>
         </aside>
       </section>
 
@@ -437,7 +582,7 @@
           <div class="view-head">
             <div>
               <h2>Fleet Telemetry, Models &amp; Reasoning</h2>
-              <p>Live WebSocket latency, per-agent OpenCode model &amp; reasoning effort controls, rate-limit alerts, and 1-click SSH lifecycle.</p>
+              <p>Live WebSocket latency, parallel session activity, per-agent OpenCode model &amp; reasoning controls, and 1-click SSH lifecycle.</p>
             </div>
             <div class="actions-row">
               <button class="btn btn-primary" id="btn-wake-all">Wake All</button>
@@ -446,7 +591,6 @@
             </div>
           </div>
 
-          <!-- Global Fleet Model & Reasoning Control Bar -->
           <div class="model-bar">
             <div class="model-bar-group">
               <span class="model-bar-label">Fleet Broadcast</span>
@@ -459,7 +603,7 @@
                 <button type="button" class="seg-btn" data-r="xhigh">Max</button>
               </div>
             </div>
-            <button class="btn btn-accent btn-sm" id="btn-apply-global-model">Apply to All 4 Agents</button>
+            <button class="btn btn-accent btn-sm" id="btn-apply-global-model">Apply to All Agents</button>
           </div>
 
           <div class="fleet-grid" id="fleet-grid"></div>
@@ -472,7 +616,7 @@
           <div class="view-head">
             <div>
               <h2>Shared File Vault</h2>
-              <p>Upload specs, screenshots, logs, or datasets (up to 10 MB/file). Every sandbox fetches them directly via curl.</p>
+              <p>Upload specs, screenshots, logs, or bundles (up to 10 MB/file). Reference any file in chat as <code>vault:&lt;id&gt;</code>.</p>
             </div>
           </div>
           <div class="dropzone" id="file-dropzone">
@@ -484,7 +628,7 @@
             <div class="panel-title"><span>Vault Inventory</span><span class="mono" style="color:var(--text-3);font-size:11.5px;" id="vault-summary"></span></div>
             <div style="overflow-x:auto;">
               <table>
-                <thead><tr><th>Filename</th><th>ID</th><th>Size</th><th>Uploaded By</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Filename</th><th>ID</th><th>Session</th><th>Size</th><th>Uploaded By</th><th>Actions</th></tr></thead>
                 <tbody id="files-tbody"></tbody>
               </table>
             </div>
@@ -573,6 +717,27 @@
     </main>
   </div>
 
+  <!-- Session Modal (Create / Edit) -->
+  <div class="modal-backdrop" id="session-modal">
+    <form class="modal" id="session-form">
+      <h3 id="session-modal-title">New Project Session</h3>
+      <p style="color:var(--text-2);font-size:12px;">Each session gets an isolated workspace (<code>/data/home/workspace/sessions/&lt;slug&gt;</code>), its own <code>AGENTS.md</code>, Task Board, and Live Preview.</p>
+      <div class="form-grid">
+        <div class="field"><label>Session Title</label><input class="input" id="sess-title" placeholder="SaaS Landing Page" required /></div>
+        <div class="field"><label>Slug (optional)</label><input class="input mono" id="sess-slug" placeholder="auto-generated" /></div>
+      </div>
+      <div class="field"><label>Project Brief / Persistent Agent Context</label><textarea class="input" id="sess-brief" placeholder="Stack, goals, design direction, and acceptance criteria injected into every agent + sub-agent..."></textarea></div>
+      <div class="form-grid">
+        <div class="field"><label>Git Repo URL (optional)</label><input class="input mono" id="sess-repo" placeholder="https://github.com/..." /></div>
+        <div class="field"><label>Preview URL (optional)</label><input class="input mono" id="sess-preview" placeholder="/preview/... or https://..." /></div>
+      </div>
+      <div class="actions-row" style="justify-content:flex-end;">
+        <button type="button" class="btn" id="session-modal-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Session</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Git Modal -->
   <div class="modal-backdrop" id="git-modal">
     <form class="modal" id="git-form">
@@ -624,8 +789,13 @@
       connected: false,
       dbKind: "",
       channels: ["main-board"],
+      sessions: [],
       activeChannel: "main-board",
+      activeDock: "tasks",
+      previewViewport: "desktop",
+      previewCacheBust: 0,
       taskFilter: "all",
+      taskScopeSessionOnly: true,
       globalReasoning: "default",
       agents: [],
       sandboxes: [],
@@ -635,6 +805,7 @@
       secrets: [],
       streams: {},
       gitTarget: null,
+      editingSessionSlug: null,
     }
 
     const $ = (id) => document.getElementById(id)
@@ -649,6 +820,12 @@
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    }
+
+    function safeUrl(raw) {
+      const s = String(raw || "").trim()
+      if (/^(https?:\/\/|\/preview\/|\/api\/files\/)/i.test(s)) return s
+      return ""
     }
 
     function fmtBytes(b) {
@@ -669,6 +846,15 @@
       return "dot-muted"
     }
 
+    function currentSessionSlug() {
+      return state.activeChannel.startsWith("dm:") ? "main-board" : state.activeChannel
+    }
+
+    function currentSession() {
+      const slug = currentSessionSlug()
+      return state.sessions.find((s) => s.slug === slug) || { slug, title: slug, brief: "", repoUrl: "", previewUrl: "" }
+    }
+
     async function api(path, opts = {}) {
       const res = await fetch(path, {
         ...opts,
@@ -677,6 +863,193 @@
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       return data
+    }
+
+    // ---- Rich Safe Markdown Renderer ----
+    let codeBlockRegistry = []
+    window.copyCodeBlock = (idx) => {
+      const text = codeBlockRegistry[idx]
+      if (text !== undefined) {
+        navigator.clipboard.writeText(text)
+        toast("Code copied to clipboard")
+      }
+    }
+
+    function renderInline(raw) {
+      let s = esc(raw)
+
+      // Inline code first (protect its contents from further formatting)
+      const codeTokens = []
+      s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+        const idx = codeTokens.length
+        codeTokens.push(`<code class="inline-code">${code}</code>`)
+        return `\x00IC${idx}\x00`
+      })
+
+      // [TASK ...] and [PREVIEW ...] markers -> crisp pills
+      s = s.replace(/\[TASK\s+([^\]]+)\]/g, (_, attrs) => {
+        const titleM = attrs.match(/title=(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;|(\S+))/)
+        const statusM = attrs.match(/status=(\S+)/)
+        const label = (titleM && (titleM[1] || titleM[2] || titleM[3])) || "Task updated"
+        const st = statusM ? statusM[1] : "updated"
+        return `<span class="marker-pill">TASK: ${label} · ${st}</span>`
+      })
+      s = s.replace(/\[PREVIEW\s+url=(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;|(\S+))[^\]]*\]/g, (_, u1, u2, u3) => {
+        const u = safeUrl(u1 || u2 || u3 || "")
+        if (!u) return ""
+        return `<a class="marker-pill marker-pill-preview" href="${esc(u)}" target="_blank" rel="noopener noreferrer">LIVE PREVIEW ↗</a>`
+      })
+
+      // Markdown links [label](url)
+      s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+        const clean = safeUrl(url.replace(/&amp;/g, "&"))
+        if (!clean) return `${label} (${url})`
+        return `<a class="md-link" href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+      })
+
+      // Vault file references: vault:<id>
+      s = s.replace(/\bvault:([a-zA-Z0-9_-]{6,20})\b/g, (_, id) => {
+        const f = state.files.find((x) => x.id === id)
+        const label = f ? `${esc(f.filename)} (${fmtBytes(f.sizeBytes)})` : `vault:${id}`
+        let out = `<a class="vault-pill" href="/api/files/${esc(id)}/download" target="_blank" rel="noopener noreferrer">📎 ${label}</a>`
+        if (f && /^image\/(png|jpeg|jpg|webp|gif|svg\+xml)$/i.test(f.mimeType || "")) {
+          out += `<img class="vault-img-preview" src="/api/files/${esc(id)}/download?inline=1" alt="${esc(f.filename)}" loading="lazy" />`
+        }
+        return out
+      })
+
+      // Bare URLs (not already inside an href="")
+      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)"']+)/g, (_, prefix, url) => {
+        const clean = url.replace(/[.,;:!?]+$/, "")
+        const trail = url.slice(clean.length)
+        return `${prefix}<a class="md-link" href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${trail}`
+      })
+
+      // Bold & italic
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+
+      // @mentions
+      s = s.replace(/(^|[^a-zA-Z0-9_./])@([a-zA-Z0-9_-]+)/g, '$1<span class="mention">@$2</span>')
+
+      // Restore inline code
+      s = s.replace(/\x00IC(\d+)\x00/g, (_, idx) => codeTokens[Number(idx)] || "")
+      return s
+    }
+
+    function renderMarkdown(text) {
+      const src = String(text ?? "").replace(/\r\n/g, "\n")
+      const blocks = []
+      const fenceRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g
+      let lastIdx = 0
+      let match
+      while ((match = fenceRegex.exec(src)) !== null) {
+        if (match.index > lastIdx) {
+          blocks.push({ type: "text", content: src.slice(lastIdx, match.index) })
+        }
+        blocks.push({ type: "code", lang: match[1] || "text", content: match[2].replace(/\n$/, "") })
+        lastIdx = match.index + match[0].length
+      }
+      if (lastIdx < src.length) {
+        blocks.push({ type: "text", content: src.slice(lastIdx) })
+      }
+
+      return blocks
+        .map((blk) => {
+          if (blk.type === "code") {
+            const idx = codeBlockRegistry.length
+            codeBlockRegistry.push(blk.content)
+            return `<div class="code-block">
+              <div class="code-block-head"><span>${esc(blk.lang)}</span><button class="btn btn-xs" onclick="copyCodeBlock(${idx})">Copy</button></div>
+              <pre><code>${esc(blk.content)}</code></pre>
+            </div>`
+          }
+
+          const lines = blk.content.split("\n")
+          const htmlParts = []
+          let i = 0
+          while (i < lines.length) {
+            const line = lines[i]
+            if (!line.trim()) { i++; continue }
+
+            // Markdown table detection
+            if (line.trim().startsWith("|") && i + 1 < lines.length && /^\s*\|[\s:-]+\|/.test(lines[i + 1])) {
+              const parseCells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim())
+              const headers = parseCells(line)
+              i += 2
+              const rows = []
+              while (i < lines.length && lines[i].trim().startsWith("|")) {
+                rows.push(parseCells(lines[i]))
+                i++
+              }
+              htmlParts.push(`<div class="md-table-wrap"><table class="md-table">
+                <thead><tr>${headers.map((h) => `<th>${renderInline(h)}</th>`).join("")}</tr></thead>
+                <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${renderInline(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+              </table></div>`)
+              continue
+            }
+
+            // Headings
+            const hMatch = line.match(/^(#{1,3})\s+(.+)$/)
+            if (hMatch) {
+              const lvl = hMatch[1].length
+              htmlParts.push(`<h${lvl}>${renderInline(hMatch[2])}</h${lvl}>`)
+              i++
+              continue
+            }
+
+            // Blockquote
+            if (line.trim().startsWith("> ")) {
+              const qLines = []
+              while (i < lines.length && lines[i].trim().startsWith("> ")) {
+                qLines.push(lines[i].trim().slice(2))
+                i++
+              }
+              htmlParts.push(`<blockquote>${qLines.map(renderInline).join("<br/>")}</blockquote>`)
+              continue
+            }
+
+            // Unordered list
+            if (/^\s*[-*]\s+/.test(line)) {
+              const items = []
+              while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+                items.push(lines[i].replace(/^\s*[-*]\s+/, ""))
+                i++
+              }
+              htmlParts.push(`<ul>${items.map((it) => `<li>${renderInline(it)}</li>`).join("")}</ul>`)
+              continue
+            }
+
+            // Ordered list
+            if (/^\s*\d+\.\s+/.test(line)) {
+              const items = []
+              while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                items.push(lines[i].replace(/^\s*\d+\.\s+/, ""))
+                i++
+              }
+              htmlParts.push(`<ol>${items.map((it) => `<li>${renderInline(it)}</li>`).join("")}</ol>`)
+              continue
+            }
+
+            // Paragraph
+            const pLines = []
+            while (
+              i < lines.length &&
+              lines[i].trim() &&
+              !lines[i].trim().startsWith("|") &&
+              !/^(#{1,3})\s+/.test(lines[i]) &&
+              !/^\s*[-*]\s+/.test(lines[i]) &&
+              !/^\s*\d+\.\s+/.test(lines[i]) &&
+              !lines[i].trim().startsWith("> ")
+            ) {
+              pLines.push(lines[i])
+              i++
+            }
+            htmlParts.push(`<p>${pLines.map(renderInline).join("\n")}</p>`)
+          }
+          return htmlParts.join("")
+        })
+        .join("")
     }
 
     // ---- Auth ----
@@ -712,7 +1085,7 @@
       location.reload()
     })
 
-    // ---- Navigation ----
+    // ---- Navigation & Dock Tabs ----
     document.querySelectorAll(".nav-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"))
@@ -720,6 +1093,71 @@
         btn.classList.add("active")
         $(`view-${btn.dataset.view}`).classList.add("active")
       })
+    })
+
+    document.querySelectorAll(".dock-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeDock = btn.dataset.dock
+        document.querySelectorAll(".dock-tab").forEach((b) => b.classList.remove("active"))
+        document.querySelectorAll(".dock-body").forEach((b) => b.classList.remove("active"))
+        btn.classList.add("active")
+        $(`dock-${state.activeDock}`).classList.add("active")
+        if (state.activeDock === "preview") renderPreview()
+      })
+    })
+
+    $("btn-dock-wide").addEventListener("click", () => {
+      $("right-dock").classList.toggle("wide")
+    })
+
+    $("preview-vp-group").querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("preview-vp-group").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"))
+        btn.classList.add("active")
+        state.previewViewport = btn.dataset.vp
+        const frame = $("preview-stage").querySelector("iframe")
+        if (frame) frame.className = `preview-frame vp-${state.previewViewport}`
+      })
+    })
+
+    $("btn-preview-reload").addEventListener("click", () => {
+      state.previewCacheBust = Date.now()
+      renderPreview()
+    })
+
+    $("btn-preview-set-url").addEventListener("click", async () => {
+      const slug = currentSessionSlug()
+      const previewUrl = $("preview-url-input").value.trim()
+      try {
+        await api(`/api/sessions/${encodeURIComponent(slug)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ previewUrl }),
+        })
+        state.previewCacheBust = Date.now()
+        toast(previewUrl ? `Preview URL updated for #${slug}` : "Preview URL cleared")
+      } catch (err) {
+        toast(`Failed: ${err.message}`)
+      }
+    })
+
+    $("btn-preview-upload").addEventListener("click", () => $("preview-upload-input").click())
+    $("preview-upload-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0]
+      e.target.value = ""
+      if (!file) return
+      const slug = currentSessionSlug()
+      const fd = new FormData()
+      const isTar = /\.t(ar\.)?gz$/i.test(file.name)
+      fd.append(isTar ? "bundle" : "file", file)
+      toast(`Publishing ${file.name} to #${slug} preview...`)
+      try {
+        const res = await api(`/api/sessions/${encodeURIComponent(slug)}/preview`, { method: "POST", body: fd })
+        state.previewCacheBust = Date.now()
+        toast(`Live Preview updated (${res.fileCount} files)`)
+        renderPreview()
+      } catch (err) {
+        toast(`Preview upload failed: ${err.message}`)
+      }
     })
 
     // Global reasoning buttons
@@ -744,7 +1182,7 @@
       }
     })
 
-    // Task filter
+    // Task filters & scope
     $("task-filter-bar").querySelectorAll(".seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("task-filter-bar").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"))
@@ -752,6 +1190,11 @@
         state.taskFilter = btn.dataset.tfilter
         renderTasks()
       })
+    })
+    $("btn-task-scope").addEventListener("click", () => {
+      state.taskScopeSessionOnly = !state.taskScopeSessionOnly
+      $("btn-task-scope").textContent = state.taskScopeSessionOnly ? "Session" : "All"
+      renderTasks()
     })
 
     // ---- WebSocket ----
@@ -765,16 +1208,23 @@
         const frame = JSON.parse(ev.data)
         switch (frame.type) {
           case "snapshot":
-            state.channels = frame.channels
-            state.agents = frame.agents
-            state.sandboxes = frame.sandboxes
-            state.messagesByChannel = frame.messagesByChannel
-            state.tasks = frame.tasks
-            state.files = frame.files
-            state.secrets = frame.secrets
+            state.channels = frame.channels || ["main-board"]
+            state.sessions = frame.sessions || []
+            state.agents = frame.agents || []
+            state.sandboxes = frame.sandboxes || []
+            state.messagesByChannel = frame.messagesByChannel || {}
+            state.tasks = frame.tasks || []
+            state.files = frame.files || []
+            state.secrets = frame.secrets || []
             state.dbKind = frame.dbKind
             updateConnPill()
             renderAll()
+            break
+          case "sessions":
+            state.sessions = frame.sessions || []
+            state.previewCacheBust = Date.now()
+            renderSidebar()
+            renderPreview()
             break
           case "message": {
             const ch = frame.message.channel
@@ -807,6 +1257,7 @@
           case "files":
             state.files = frame.files
             renderFiles()
+            renderMessages()
             updateNavBadges()
             break
           case "secrets":
@@ -844,6 +1295,7 @@
       } else if (ev.kind === "end" || ev.kind === "error") {
         delete state.streams[ev.streamId]
       }
+      renderSidebar()
       if (ev.channel === state.activeChannel) renderMessages()
     }
 
@@ -866,9 +1318,7 @@
         "anthropic/claude-sonnet-4-5",
         "anthropic/claude-opus-4-1",
         "openai/gpt-5",
-        "openai/o3",
         "google/gemini-2.5-pro",
-        "google/gemini-2.5-flash",
       ])
       for (const ag of state.agents) {
         if (ag.model) set.add(ag.model)
@@ -884,17 +1334,38 @@
       renderMessages()
       renderMentionChips()
       renderTasks()
+      renderPreview()
       renderFleet()
       renderFiles()
       renderSandboxesTable()
       renderSecrets()
     }
 
+    function isChannelBusy(ch) {
+      const streamBusy = Object.values(state.streams).some((s) => s.channel === ch)
+      const agentBusy = state.agents.some((a) => (a.activeChannels || []).includes(ch))
+      return streamBusy || agentBusy
+    }
+
     function renderSidebar() {
-      const boardChans = state.channels.filter((c) => !c.startsWith("dm:"))
-      if (!boardChans.includes("main-board")) boardChans.unshift("main-board")
-      $("channel-list").innerHTML = boardChans
-        .map((c) => `<button class="chan-btn ${state.activeChannel === c ? "active" : ""}" data-ch="${esc(c)}"><span class="chan-left"><span class="mono" style="color:var(--text-3)">#</span><span class="chan-name">${esc(c)}</span></span></button>`)
+      const sessions = state.sessions.filter((s) => !s.archived)
+      if (!sessions.some((s) => s.slug === "main-board")) {
+        sessions.unshift({ slug: "main-board", title: "Main Board", brief: "", repoUrl: "", previewUrl: "" })
+      }
+      $("session-list").innerHTML = sessions
+        .map((s) => {
+          const busy = isChannelBusy(s.slug)
+          const hasPrev = Boolean(s.previewUrl)
+          return `<button class="chan-btn ${state.activeChannel === s.slug ? "active" : ""}" data-ch="${esc(s.slug)}">
+            <span class="chan-left">
+              <span class="dot ${busy ? "dot-amber pulse" : hasPrev ? "dot-green" : "dot-muted"}"></span>
+              <span class="chan-name">${esc(s.title || s.slug)}</span>
+            </span>
+            <span class="chan-meta">
+              ${busy ? `<span class="mini-pill">run</span>` : hasPrev ? `<span class="mini-pill mini-pill-green">live</span>` : ""}
+            </span>
+          </button>`
+        })
         .join("")
 
       const dmNames = Array.from(new Set([...state.agents.map((a) => a.name), ...state.sandboxes.map((s) => s.name)]))
@@ -905,9 +1376,13 @@
           const ag = state.agents.find((a) => a.name === name)
           const st = ag ? ag.status : "offline"
           const rtt = ag && ag.pingMs !== null && st !== "offline" ? `${ag.pingMs}ms` : ""
+          const activeCnt = (ag?.activeChannels || []).length
           return `<button class="chan-btn ${state.activeChannel === ch ? "active" : ""}" data-ch="${esc(ch)}">
-            <span class="chan-left"><span class="dot ${statusDotClass(st, ag?.rateLimited)}"></span><span class="chan-name mono">@${esc(name)}</span></span>
-            <span class="rtt-mini">${esc(rtt)}</span>
+            <span class="chan-left"><span class="dot ${statusDotClass(st, ag?.rateLimited)} ${st === "working" ? "pulse" : ""}"></span><span class="chan-name mono">@${esc(name)}</span></span>
+            <span class="chan-meta">
+              ${activeCnt > 1 ? `<span class="mini-pill">${activeCnt}×</span>` : ""}
+              <span class="rtt-mini">${esc(rtt)}</span>
+            </span>
           </button>`
         })
         .join("")
@@ -917,19 +1392,22 @@
           state.activeChannel = btn.dataset.ch
           renderSidebar()
           renderMessages()
+          renderTasks()
+          renderPreview()
         })
       })
 
       const isDm = state.activeChannel.startsWith("dm:")
       const target = isDm ? state.activeChannel.slice(3) : null
-      $("active-channel-title").textContent = isDm ? `@${target}` : `#${state.activeChannel}`
       if (isDm) {
         const ag = state.agents.find((a) => a.name === target)
+        $("active-channel-title").textContent = `@${target}`
+        $("active-session-badge").innerHTML = ""
         const modelTag = ag?.model ? ` · ${ag.model}` : ""
         const rTag = ag?.reasoningEffort && ag.reasoningEffort !== "default" ? ` (${ag.reasoningEffort})` : ""
         $("active-channel-sub").textContent = ag ? `${ag.status}${ag.branch ? " · " + ag.branch : ""}${modelTag}${rTag}` : "offline"
         $("channel-controls").innerHTML = `
-          <select class="input input-sm mono" style="width:auto;" onchange="quickReasoning('${esc(target)}', this.value)" title="Reasoning effort">
+          <select class="input input-sm mono" style="width:auto;" onchange="quickReasoning('${esc(target)}', this.value)">
             ${["default","low","medium","high","xhigh"].map((r) => `<option value="${r}" ${(ag?.reasoningEffort || "default") === r ? "selected" : ""}>reason: ${r}</option>`).join("")}
           </select>
           <button class="btn btn-sm" onclick="wakeOne('${esc(target)}')">Wake</button>
@@ -937,25 +1415,37 @@
           <button class="btn btn-sm" onclick="controlAgent('${esc(target)}','reset')">Reset</button>
         `
       } else {
+        const sess = currentSession()
         const online = state.agents.filter((a) => a.status !== "offline").length
-        $("active-channel-sub").textContent = `${online} online`
-        $("channel-controls").innerHTML = ""
+        $("active-channel-title").textContent = sess.title || `#${sess.slug}`
+        $("active-session-badge").innerHTML = `<span class="version-tag">#${esc(sess.slug)}</span>`
+        const subParts = [`${online} online`]
+        if (sess.brief) subParts.push(sess.brief)
+        $("active-channel-sub").textContent = subParts.join(" · ")
+        $("channel-controls").innerHTML = `
+          ${sess.repoUrl ? `<a class="btn btn-sm" href="${esc(safeUrl(sess.repoUrl))}" target="_blank" rel="noopener noreferrer">Repo ↗</a>` : ""}
+          ${sess.previewUrl ? `<button class="btn btn-sm btn-green" onclick="openPreviewTab()">Live Preview</button>` : ""}
+          <button class="btn btn-sm" onclick="openEditSession('${esc(sess.slug)}')">Edit</button>
+          ${sess.slug !== "main-board" ? `<button class="btn btn-sm btn-danger" onclick="deleteSession('${esc(sess.slug)}')">Del</button>` : ""}
+        `
       }
     }
 
-    function formatBody(text) {
-      return esc(text).replace(/@([a-zA-Z0-9_-]+)/g, '<span class="mention">@$1</span>')
+    window.openPreviewTab = () => {
+      document.querySelector('.dock-tab[data-dock="preview"]').click()
     }
 
     function renderMessages() {
+      codeBlockRegistry = []
       const box = $("messages")
       const msgs = state.messagesByChannel[state.activeChannel] || []
       const activeStreams = Object.values(state.streams).filter((s) => s.channel === state.activeChannel)
 
       if (msgs.length === 0 && activeStreams.length === 0) {
-        box.innerHTML = `<div style="color:var(--text-3);margin:auto;text-align:center;max-width:380px;">
-          <div style="font-weight:600;color:var(--text-2);margin-bottom:4px;">No messages yet in ${esc(state.activeChannel)}</div>
-          <div style="font-size:12px;">Post a prompt below. In #main-board, messages without an @mention route to @boss automatically.</div>
+        const sess = currentSession()
+        box.innerHTML = `<div style="color:var(--text-3);margin:auto;text-align:center;max-width:420px;">
+          <div style="font-weight:600;color:var(--text-2);margin-bottom:5px;">Session Ready: ${esc(sess.title || state.activeChannel)}</div>
+          <div style="font-size:12px;">Post a task below. Messages without an @mention route to <code>@boss</code> automatically; offline sandboxes auto-wake via SSH.</div>
         </div>`
         return
       }
@@ -966,14 +1456,14 @@
             <span class="msg-sender ${esc(m.senderType)}">${m.senderType === "human" ? "captain" : m.senderType === "system" ? "system" : "@" + esc(m.sender)}</span>
             <span class="msg-time">${fmtTime(m.createdAt)}</span>
           </div>
-          <div class="msg-body">${formatBody(m.content)}</div>
+          <div class="msg-body">${renderMarkdown(m.content)}</div>
         </div>`)
         .join("")
 
       for (const s of activeStreams) {
         html += `<div class="msg stream">
-          <div class="msg-meta"><span class="msg-sender worker">@${esc(s.agent)}</span><span class="msg-time">streaming...</span></div>
-          <div class="msg-body">${formatBody(s.text || "...")}</div>
+          <div class="msg-meta"><span class="msg-sender worker">@${esc(s.agent)}</span><span class="msg-time pulse">streaming...</span></div>
+          <div class="msg-body">${renderMarkdown(s.text || "...")}</div>
           ${s.tool ? `<div class="tool-pill">${esc(s.tool)}</div>` : ""}
         </div>`
       }
@@ -999,12 +1489,17 @@
 
     function renderTasks() {
       const list = $("tasks-list")
+      const slug = currentSessionSlug()
       let items = state.tasks
+      if (state.taskScopeSessionOnly) {
+        items = items.filter((t) => (t.sessionSlug || "main-board") === slug)
+      }
       if (state.taskFilter === "active") items = items.filter((t) => t.status !== "done")
       if (state.taskFilter === "done") items = items.filter((t) => t.status === "done")
+      $("dock-task-count").textContent = String(items.length)
 
       if (items.length === 0) {
-        list.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:12px;text-align:center;">No matching tasks.</div>`
+        list.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:14px;text-align:center;">No tasks in this view.</div>`
         return
       }
       list.innerHTML = items
@@ -1017,12 +1512,34 @@
             <span>${esc(t.id)}</span>
             ${t.assignee ? `<span>@${esc(t.assignee)}</span>` : ""}
             ${t.branch ? `<span>${esc(t.branch)}</span>` : ""}
-            ${t.prUrl ? `<a href="${esc(t.prUrl)}" target="_blank" rel="noopener">PR ↗</a>` : ""}
+            ${t.prUrl ? `<a href="${esc(safeUrl(t.prUrl))}" target="_blank" rel="noopener noreferrer">PR ↗</a>` : ""}
             <button style="margin-left:auto;color:var(--text-3);font-size:11px;" onclick="deleteTask('${esc(t.id)}')" title="Remove task">×</button>
           </div>
           ${t.notes ? `<div style="font-size:11.5px;color:var(--text-2);">${esc(t.notes)}</div>` : ""}
         </div>`)
         .join("")
+    }
+
+    function renderPreview() {
+      const sess = currentSession()
+      const url = safeUrl(sess.previewUrl || "")
+      $("dock-preview-dot").className = `dot ${url ? "dot-green" : "dot-muted"}`
+      $("preview-url-input").value = sess.previewUrl || ""
+      $("btn-preview-open").href = url || "#"
+      $("btn-preview-open").style.pointerEvents = url ? "auto" : "none"
+      $("btn-preview-open").style.opacity = url ? "1" : "0.4"
+
+      const stage = $("preview-stage")
+      if (!url) {
+        stage.innerHTML = `<div class="preview-empty">
+          <strong style="color:var(--text);">No Live Preview Yet</strong>
+          <p style="font-size:12px;">Ask <code>@boss</code> to publish <code>dist/</code> to this session's preview, paste an external URL above, or click <strong>Upload</strong> to test a local HTML / <code>.tar.gz</code> build.</p>
+        </div>`
+        return
+      }
+      const sep = url.includes("?") ? "&" : "?"
+      const src = state.previewCacheBust ? `${url}${sep}_t=${state.previewCacheBust}` : url
+      stage.innerHTML = `<iframe class="preview-frame vp-${esc(state.previewViewport)}" src="${esc(src)}" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>`
     }
 
     function renderFleet() {
@@ -1031,7 +1548,7 @@
 
       if (names.length === 0) {
         $("fleet-grid").innerHTML = `<div class="panel" style="grid-column:1/-1;text-align:center;padding:32px;color:var(--text-2);">
-          No sandboxes registered yet. Open <strong>Sandboxes &amp; Secrets</strong> to add your 4 Instabox sandboxes.
+          No sandboxes registered yet. Open <strong>Sandboxes &amp; Secrets</strong> to add your Instabox sandboxes.
         </div>`
         return
       }
@@ -1046,6 +1563,7 @@
           const auth = ag?.authStatus || "unknown"
           const curModel = ag?.model || ""
           const curReason = ag?.reasoningEffort || "default"
+          const activeChs = ag?.activeChannels || []
           const authBadge =
             auth === "ready"
               ? `<span class="badge badge-done">auth: ready</span>`
@@ -1057,20 +1575,19 @@
           return `<div class="fleet-card">
             <div class="fleet-card-head">
               <div class="fleet-name">
-                <span class="dot ${statusDotClass(status, ag?.rateLimited)}"></span>
+                <span class="dot ${statusDotClass(status, ag?.rateLimited)} ${status === "working" ? "pulse" : ""}"></span>
                 <span>@${esc(name)}</span>
                 <span class="badge ${role === "boss" ? "badge-in_progress" : "badge-queued"}">${esc(role.toUpperCase())}</span>
               </div>
               <div class="actions-row" style="gap:4px;">${rlBadge}${authBadge}</div>
             </div>
             <div class="kv-grid">
-              <div class="kv"><span class="kv-k">Status</span><span class="kv-v">${esc(status)}</span></div>
+              <div class="kv"><span class="kv-k">Status</span><span class="kv-v">${esc(status)}${activeChs.length ? ` (${activeChs.length} active)` : ""}</span></div>
               <div class="kv"><span class="kv-k">Latency (RTT)</span><span class="kv-v">${esc(rtt)}</span></div>
               <div class="kv"><span class="kv-k">Git Branch</span><span class="kv-v">${esc(ag?.branch || "—")}</span></div>
-              <div class="kv"><span class="kv-k">Host</span><span class="kv-v">${esc(sb?.sshHost || ag?.host || "—")}</span></div>
+              <div class="kv"><span class="kv-k">Active Sessions</span><span class="kv-v">${activeChs.length ? activeChs.map((c) => `#${esc(c)}`).join(", ") : "idle"}</span></div>
             </div>
 
-            <!-- Per-Agent Model & Reasoning Control -->
             <div class="agent-runtime-box">
               <div class="runtime-row">
                 <input class="input input-sm mono" id="model-in-${esc(name)}" list="discovered-models" value="${esc(curModel)}" placeholder="Model (default)" style="flex:1;min-width:140px;" />
@@ -1104,20 +1621,21 @@
       const totalBytes = state.files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
       $("vault-summary").textContent = `${state.files.length} files · ${fmtBytes(totalBytes)}`
       if (state.files.length === 0) {
-        $("files-tbody").innerHTML = `<tr><td colspan="5" style="color:var(--text-3);text-align:center;padding:22px;">Vault is empty. Drop a file above to share with all sandboxes.</td></tr>`
+        $("files-tbody").innerHTML = `<tr><td colspan="6" style="color:var(--text-3);text-align:center;padding:22px;">Vault is empty. Drop a file above to share with all sandboxes.</td></tr>`
         return
       }
       $("files-tbody").innerHTML = state.files
         .map((f) => `<tr>
           <td><strong>${esc(f.filename)}</strong><div style="font-size:11px;color:var(--text-3);">${esc(f.mimeType)}</div></td>
           <td class="mono">${esc(f.id)}</td>
+          <td class="mono">${f.sessionSlug ? `#${esc(f.sessionSlug)}` : "global"}</td>
           <td class="mono">${fmtBytes(f.sizeBytes)}</td>
           <td class="mono">${esc(f.uploadedBy)}</td>
           <td>
             <div class="actions-row">
               <a class="btn btn-sm" href="/api/files/${esc(f.id)}/download" download="${esc(f.filename)}">Download</a>
               <button class="btn btn-sm" onclick="copyFileCurl('${esc(f.id)}','${esc(f.filename)}')">Copy curl</button>
-              <button class="btn btn-sm" onclick="insertFileRef('${esc(f.id)}','${esc(f.filename)}')">Chat</button>
+              <button class="btn btn-sm" onclick="insertFileRef('${esc(f.id)}')">Chat</button>
               <button class="btn btn-sm btn-danger" onclick="deleteFile('${esc(f.id)}')">Del</button>
             </div>
           </td>
@@ -1161,7 +1679,66 @@
         .join("")
     }
 
-    // ---- Actions ----
+    // ---- Session Modal Actions ----
+    $("btn-new-session").addEventListener("click", () => {
+      state.editingSessionSlug = null
+      $("session-modal-title").textContent = "New Project Session"
+      $("session-form").reset()
+      $("sess-slug").disabled = false
+      $("session-modal").classList.add("open")
+    })
+
+    window.openEditSession = (slug) => {
+      const s = state.sessions.find((x) => x.slug === slug)
+      if (!s) return
+      state.editingSessionSlug = slug
+      $("session-modal-title").textContent = `Edit Session — #${slug}`
+      $("sess-title").value = s.title || ""
+      $("sess-slug").value = s.slug
+      $("sess-slug").disabled = true
+      $("sess-brief").value = s.brief || ""
+      $("sess-repo").value = s.repoUrl || ""
+      $("sess-preview").value = s.previewUrl || ""
+      $("session-modal").classList.add("open")
+    }
+
+    $("session-modal-cancel").addEventListener("click", () => $("session-modal").classList.remove("open"))
+    $("session-form").addEventListener("submit", async (e) => {
+      e.preventDefault()
+      const payload = {
+        title: $("sess-title").value.trim(),
+        slug: state.editingSessionSlug || $("sess-slug").value.trim(),
+        brief: $("sess-brief").value.trim(),
+        repoUrl: $("sess-repo").value.trim(),
+        previewUrl: $("sess-preview").value.trim(),
+      }
+      try {
+        const res = await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) })
+        $("session-modal").classList.remove("open")
+        state.activeChannel = res.session.slug
+        renderSidebar()
+        renderMessages()
+        renderTasks()
+        renderPreview()
+        toast(`Session #${res.session.slug} ready`)
+      } catch (err) {
+        toast(`Session error: ${err.message}`)
+      }
+    })
+
+    window.deleteSession = async (slug) => {
+      if (!confirm(`Delete session #${slug}?`)) return
+      try {
+        await api(`/api/sessions/${encodeURIComponent(slug)}`, { method: "DELETE" })
+        if (state.activeChannel === slug) state.activeChannel = "main-board"
+        renderAll()
+        toast(`Deleted session #${slug}`)
+      } catch (err) {
+        toast(`Delete failed: ${err.message}`)
+      }
+    }
+
+    // ---- Chat & Control Actions ----
     function sendChat() {
       const ta = $("composer-input")
       const content = ta.value.trim()
@@ -1191,9 +1768,7 @@
           body: JSON.stringify({ model, reasoningEffort }),
         })
         toast(`@${name} model -> ${model || "default"}`)
-      } catch (err) {
-        toast(`Failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Failed: ${err.message}`) }
     }
 
     window.setAgentReasoning = async (name, reasoningEffort) => {
@@ -1206,9 +1781,7 @@
           body: JSON.stringify({ model, reasoningEffort }),
         })
         toast(`@${name} reasoning -> ${reasoningEffort}`)
-      } catch (err) {
-        toast(`Failed: ${err.message}`)
-      }
+      } catch (err) { toast(`Failed: ${err.message}`) }
     }
 
     window.quickReasoning = async (name, reasoningEffort) => {
@@ -1282,13 +1855,14 @@
       const fd = new FormData()
       fd.append("file", file)
       fd.append("uploadedBy", "captain")
+      fd.append("sessionSlug", currentSessionSlug())
       toast(`Uploading ${file.name}...`)
       try {
         const res = await api("/api/files", { method: "POST", body: fd })
         toast(`Uploaded ${res.file.filename} (${res.file.id})`)
         if (insertInChat) {
           const ta = $("composer-input")
-          ta.value = `${ta.value}${ta.value ? "\n" : ""}[Shared File ${res.file.id}: ${res.file.filename}] `
+          ta.value = `${ta.value}${ta.value ? "\n" : ""}vault:${res.file.id} `
           ta.focus()
         }
       } catch (err) { toast(`Upload failed: ${err.message}`) }
@@ -1308,15 +1882,15 @@
       navigator.clipboard.writeText(cmd)
       toast("Copied agent curl command")
     }
-    window.insertFileRef = (id, name) => {
+    window.insertFileRef = (id) => {
       document.querySelector('.nav-tab[data-view="command"]').click()
       const ta = $("composer-input")
-      ta.value = `${ta.value}${ta.value ? " " : ""}[Shared File ${id}: ${name}] `
+      ta.value = `${ta.value}${ta.value ? " " : ""}vault:${id} `
       ta.focus()
     }
     window.deleteFile = async (id) => { await api(`/api/files/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("File deleted") }
 
-    // Sandboxes form
+    // Sandboxes & Secrets forms
     $("sb-auth-mode").addEventListener("change", () => {
       const m = $("sb-auth-mode").value
       $("sb-secret-wrap").style.display = m === "none" ? "none" : "flex"
@@ -1366,7 +1940,6 @@
     }
     window.deleteSandbox = async (name) => { await api(`/api/sandboxes/${encodeURIComponent(name)}`, { method: "DELETE" }); toast(`Deleted @${name}`) }
 
-    // Secrets form
     $("secret-form").addEventListener("submit", async (e) => {
       e.preventDefault()
       try {
@@ -1383,7 +1956,7 @@
       } catch (err) { toast(err.message) }
     })
 
-    // Modals
+    // Git & Task modals
     window.openGitModal = (name) => { state.gitTarget = name; $("git-modal-name").textContent = `@${name}`; $("git-modal").classList.add("open") }
     $("git-modal-cancel").addEventListener("click", () => $("git-modal").classList.remove("open"))
     $("git-form").addEventListener("submit", async (e) => {
@@ -1414,6 +1987,7 @@
           status: $("t-status").value,
           prUrl: "",
           notes: "",
+          sessionSlug: currentSessionSlug(),
         },
       })
       $("task-form").reset()

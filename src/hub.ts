@@ -9,8 +9,10 @@ import {
   signSessionToken,
   verifySessionToken,
 } from "./crypto"
+import { extractTarGzBundle, guessMimeType, normalizeAssetPath } from "./preview-utils"
 import {
   extractMentions,
+  slugifySession,
   type AgentInfo,
   type AgentRole,
   type AgentToHubFrame,
@@ -131,8 +133,10 @@ export class CrewHub {
         if (url.pathname === "/api/health") {
           const agents = await self.store.listAgents()
           const sandboxes = await self.store.listSandboxes()
+          const sessions = await self.store.listSessions()
           return Response.json({
             ok: true,
+            version: "3.0",
             db: self.store.kind,
             agents: agents.length,
             online: agents.filter((a) => a.status !== "offline").length,
@@ -140,6 +144,7 @@ export class CrewHub {
             working: agents.filter((a) => a.status === "working").length,
             rateLimited: agents.filter((a) => a.rateLimited).length,
             sandboxes: sandboxes.length,
+            sessions: sessions.filter((s) => !s.archived).length,
             uptimeSec: Math.floor((Date.now() - self.startedAt) / 1000),
           })
         }
@@ -160,10 +165,19 @@ export class CrewHub {
           const authed = self.isHttpAuthorized(req)
           return Response.json({
             authenticated: authed,
+            version: "3.0",
             dbKind: self.store.kind,
             publicUrl: self.resolvePublicUrl(req),
             agentTokenPreview: authed ? maskPreview(self.opts.token) : "",
           })
+        }
+
+        // Protected Static Live Preview hosting (/preview/:slug/*)
+        if (url.pathname.startsWith("/preview/")) {
+          if (!self.isHttpAuthorized(req)) {
+            return new Response("Unauthorized — sign in to OpenCrew Mission Control first.", { status: 401 })
+          }
+          return self.handlePreviewRequest(url)
         }
 
         // Protected API routes
@@ -203,7 +217,7 @@ export class CrewHub {
       },
     })
 
-    // Periodic RTT ping + stale half-open socket reaper every 20s (F1 permanent fix)
+    // Periodic RTT ping + stale half-open socket reaper every 20s
     this.pingTimer = setInterval(() => {
       const now = Date.now()
       for (const [name, ws] of Array.from(this.agentSockets.entries())) {
@@ -251,7 +265,7 @@ export class CrewHub {
     }
     this.lastPongAt.delete(name)
     if (!this.stopped) {
-      await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
+      await this.store.setAgentStatus(name, "offline", null, { pingMs: null, activeChannels: [] })
       await this.broadcastAgents()
     }
   }
@@ -301,6 +315,51 @@ export class CrewHub {
   }
 
   // ==========================================================================
+  // Built-In Static Live Preview Server (/preview/:slug/*)
+  // ==========================================================================
+  private async handlePreviewRequest(url: URL): Promise<Response> {
+    const match = url.pathname.match(/^\/preview\/([a-zA-Z0-9_-]+)(\/.*)?$/)
+    if (!match) return new Response("Not Found", { status: 404 })
+    const slug = match[1].toLowerCase()
+    const rest = match[2]
+
+    // Ensure trailing slash on root so relative ./assets/ links resolve inside /preview/:slug/
+    if (!rest) {
+      return Response.redirect(`${url.pathname}/${url.search}`, 302)
+    }
+
+    let assetPath = rest.replace(/^\/+/, "")
+    if (!assetPath || assetPath.endsWith("/")) {
+      assetPath = `${assetPath}index.html`
+    }
+
+    const norm = normalizeAssetPath(assetPath)
+    if (!norm) return new Response("Invalid path", { status: 400 })
+
+    let asset = await this.store.getPreviewAsset(slug, norm)
+    if (!asset && !norm.includes(".")) {
+      // SPA fallback to index.html for client-side routes
+      asset = await this.store.getPreviewAsset(slug, "index.html")
+    }
+    if (!asset) {
+      return new Response(
+        `<!doctype html><html><body style="background:#090a0c;color:#a0a8b8;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h3 style="color:#eceff4;margin-bottom:8px">No Live Preview Published Yet</h3><p style="font-size:13px">Ask @boss to publish dist/ to <code>/api/sessions/${slug}/preview</code>.</p></div></body></html>`,
+        { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
+      )
+    }
+
+    const bytes = Buffer.from(asset.dataBase64, "base64")
+    return new Response(bytes, {
+      headers: {
+        "content-type": asset.mimeType || guessMimeType(asset.path),
+        "content-length": String(bytes.byteLength),
+        "cache-control": "no-store",
+        "x-frame-options": "SAMEORIGIN",
+      },
+    })
+  }
+
+  // ==========================================================================
   // Protected REST API
   // ==========================================================================
   private async handleApi(req: Request, url: URL): Promise<Response> {
@@ -312,7 +371,6 @@ export class CrewHub {
         return Response.json(await this.buildSnapshotPayload())
       }
 
-      // F5 Hardening: mask token in /api/agent-command (sandboxes read token from chmod-600 .env)
       if (path === "/api/agent-command" && method === "GET") {
         const pub = this.resolvePublicUrl(req)
         return Response.json({
@@ -321,6 +379,155 @@ export class CrewHub {
           bossCmd: `OPENCREW_TOKEN=<OPENCREW_TOKEN> OPENCREW_HUB=${pub} OPENCREW_NAME=boss OPENCREW_ROLE=boss OPENCREW_CWD=/data/home/workspace/project bun run agent`,
           workerCmd: `OPENCREW_TOKEN=<OPENCREW_TOKEN> OPENCREW_HUB=${pub} OPENCREW_NAME=worker-2 OPENCREW_ROLE=worker OPENCREW_CWD=/data/home/workspace/project bun run agent`,
         })
+      }
+
+      // ---- Sessions CRUD & Live Preview Upload ----
+      if (path === "/api/sessions" && method === "GET") {
+        return Response.json({ sessions: await this.store.listSessions() })
+      }
+
+      if (path === "/api/sessions" && method === "POST") {
+        const body = (await req.json()) as any
+        const title = String(body.title || "").trim()
+        const rawSlug = String(body.slug || title || "").trim()
+        if (!rawSlug) {
+          return Response.json({ error: "title or slug is required" }, { status: 400 })
+        }
+        const slug = slugifySession(rawSlug)
+        const existing = await this.store.getSession(slug)
+        const saved = await this.store.upsertSession({
+          slug,
+          title: title || existing?.title || slug,
+          brief: body.brief !== undefined ? String(body.brief).trim() : (existing?.brief ?? ""),
+          repoUrl: body.repoUrl !== undefined ? String(body.repoUrl).trim() : (existing?.repoUrl ?? ""),
+          previewUrl: body.previewUrl !== undefined ? String(body.previewUrl).trim() : (existing?.previewUrl ?? ""),
+          archived: body.archived !== undefined ? Boolean(body.archived) : (existing?.archived ?? false),
+        })
+        await this.broadcastSessions()
+        return Response.json({ ok: true, session: saved })
+      }
+
+      const sessPreviewMatch = path.match(/^\/api\/sessions\/([a-zA-Z0-9_-]+)\/preview$/)
+      if (sessPreviewMatch && method === "GET") {
+        const slug = sessPreviewMatch[1].toLowerCase()
+        const assets = await this.store.listPreviewAssets(slug)
+        const session = await this.store.getSession(slug)
+        return Response.json({ slug, previewUrl: session?.previewUrl || "", assets })
+      }
+
+      if (sessPreviewMatch && method === "POST") {
+        const slug = sessPreviewMatch[1].toLowerCase()
+        const ct = req.headers.get("content-type") || ""
+        const existing = await this.store.getSession(slug)
+        let previewUrl = `/preview/${slug}/`
+        let fileCount = 0
+
+        if (ct.includes("application/json")) {
+          const body = (await req.json()) as any
+          if (Array.isArray(body.files) && body.files.length > 0) {
+            const assets = body.files
+              .map((f: any) => {
+                const norm = normalizeAssetPath(String(f.path || ""))
+                if (!norm) return null
+                const b64 = String(f.contentBase64 || "")
+                const rawBytes = Buffer.from(b64, "base64")
+                return {
+                  path: norm,
+                  mimeType: String(f.mimeType || guessMimeType(norm)),
+                  sizeBytes: rawBytes.byteLength,
+                  dataBase64: b64,
+                }
+              })
+              .filter(Boolean)
+            if (assets.length === 0) {
+              return Response.json({ error: "No valid preview files provided" }, { status: 400 })
+            }
+            fileCount = await this.store.savePreviewAssets(slug, assets)
+          } else if (typeof body.previewUrl === "string" && body.previewUrl.trim()) {
+            previewUrl = body.previewUrl.trim()
+          } else {
+            return Response.json({ error: "Provide 'files' array or 'previewUrl'" }, { status: 400 })
+          }
+        } else if (ct.includes("multipart/form-data")) {
+          const form = await req.formData()
+          const bundle = form.get("bundle")
+          const singleFile = form.get("file")
+
+          if (bundle instanceof File) {
+            const buf = Buffer.from(await bundle.arrayBuffer())
+            const assets = extractTarGzBundle(buf)
+            fileCount = await this.store.savePreviewAssets(slug, assets)
+          } else if (singleFile instanceof File) {
+            const buf = Buffer.from(await singleFile.arrayBuffer())
+            if (buf.byteLength > MAX_UPLOAD_BYTES) {
+              return Response.json({ error: "Preview file exceeds 10 MB limit" }, { status: 413 })
+            }
+            const rawName = singleFile.name || "index.html"
+            const isTar = /\.t(ar\.)?gz$/i.test(rawName)
+            if (isTar) {
+              const assets = extractTarGzBundle(buf)
+              fileCount = await this.store.savePreviewAssets(slug, assets)
+            } else {
+              const norm = normalizeAssetPath(rawName.endsWith(".html") ? "index.html" : rawName) || "index.html"
+              fileCount = await this.store.savePreviewAssets(slug, [
+                {
+                  path: norm,
+                  mimeType: singleFile.type || guessMimeType(norm),
+                  sizeBytes: buf.byteLength,
+                  dataBase64: buf.toString("base64"),
+                },
+              ])
+            }
+          } else {
+            return Response.json({ error: "Upload a 'bundle' (.tar.gz) or 'file' (index.html)" }, { status: 400 })
+          }
+        } else {
+          return Response.json({ error: "Unsupported content-type for preview upload" }, { status: 400 })
+        }
+
+        const saved = await this.store.upsertSession({
+          slug,
+          title: existing?.title || slug,
+          brief: existing?.brief || "",
+          repoUrl: existing?.repoUrl || "",
+          previewUrl,
+          archived: existing?.archived ?? false,
+        })
+        await this.broadcastSessions()
+        const fullUrl = previewUrl.startsWith("http") ? previewUrl : `${this.resolvePublicUrl(req)}${previewUrl}`
+        await this.postSystemMessage(
+          slug,
+          `Live Preview updated${fileCount > 0 ? ` (${fileCount} file${fileCount === 1 ? "" : "s"})` : ""}: [Open Live Preview](${fullUrl})`,
+        )
+        return Response.json({ ok: true, session: saved, fileCount, previewUrl: fullUrl })
+      }
+
+      const sessMatch = path.match(/^\/api\/sessions\/([a-zA-Z0-9_-]+)$/)
+      if (sessMatch) {
+        const slug = sessMatch[1].toLowerCase()
+        if (method === "PATCH") {
+          const existing = await this.store.getSession(slug)
+          if (!existing) return Response.json({ error: "Session not found" }, { status: 404 })
+          const body = (await req.json()) as any
+          const saved = await this.store.upsertSession({
+            slug,
+            title: body.title !== undefined ? String(body.title).trim() || existing.title : existing.title,
+            brief: body.brief !== undefined ? String(body.brief).trim() : existing.brief,
+            repoUrl: body.repoUrl !== undefined ? String(body.repoUrl).trim() : existing.repoUrl,
+            previewUrl: body.previewUrl !== undefined ? String(body.previewUrl).trim() : existing.previewUrl,
+            archived: body.archived !== undefined ? Boolean(body.archived) : existing.archived,
+          })
+          await this.broadcastSessions()
+          return Response.json({ ok: true, session: saved })
+        }
+        if (method === "DELETE") {
+          if (slug === "main-board") {
+            return Response.json({ error: "Cannot delete default main-board session" }, { status: 400 })
+          }
+          await this.store.deleteSession(slug)
+          await this.broadcastSessions()
+          return Response.json({ ok: true })
+        }
       }
 
       // ---- Agent Model & Reasoning Config ----
@@ -401,6 +608,7 @@ export class CrewHub {
             branch: "",
             host: sshHost,
             activeTool: null,
+            activeChannels: [],
             pingMs: null,
             authStatus: "unknown",
             model: "",
@@ -451,7 +659,6 @@ export class CrewHub {
         }
 
         if (action === "stop" && method === "POST") {
-          // F1 Fix: immediately send cancel, close & purge socket from agentSockets BEFORE killing tmux
           const ws = this.agentSockets.get(name)
           if (ws) {
             this.sendFrame(ws, { type: "control", action: "cancel" })
@@ -460,7 +667,7 @@ export class CrewHub {
           const rec = await this.store.getSandbox(name)
           if (!rec) return Response.json({ error: "Sandbox not found" }, { status: 404 })
           const res = await stopSandboxViaSsh(rec, this.opts.masterKey)
-          await this.store.setAgentStatus(name, "offline", null, { pingMs: null })
+          await this.store.setAgentStatus(name, "offline", null, { pingMs: null, activeChannels: [] })
           await this.broadcastAgents()
           return Response.json(res)
         }
@@ -539,28 +746,32 @@ export class CrewHub {
         let filename = "upload.bin"
         let mimeType = "application/octet-stream"
         let uploadedBy = req.headers.get("x-uploaded-by") || "captain"
+        let sessionSlug = req.headers.get("x-session-slug") || ""
         let buf: Buffer
 
         if (ct.includes("multipart/form-data")) {
           const form = await req.formData()
           const file = form.get("file")
           const by = form.get("uploadedBy")
+          const sess = form.get("sessionSlug")
           if (typeof by === "string" && by.trim()) uploadedBy = by.trim()
+          if (typeof sess === "string" && sess.trim()) sessionSlug = sess.trim()
           if (!(file instanceof File)) {
             return Response.json({ error: "Missing 'file' field in form-data" }, { status: 400 })
           }
           filename = file.name || "upload.bin"
-          mimeType = file.type || "application/octet-stream"
+          mimeType = file.type || guessMimeType(filename)
           buf = Buffer.from(await file.arrayBuffer())
         } else if (ct.includes("application/json")) {
           const body = (await req.json()) as any
           filename = String(body.filename || "upload.bin")
-          mimeType = String(body.mimeType || "application/octet-stream")
+          mimeType = String(body.mimeType || guessMimeType(filename))
           if (body.uploadedBy) uploadedBy = String(body.uploadedBy)
+          if (body.sessionSlug) sessionSlug = String(body.sessionSlug)
           buf = Buffer.from(String(body.dataBase64 || ""), "base64")
         } else {
           filename = req.headers.get("x-filename") || "upload.bin"
-          mimeType = ct || "application/octet-stream"
+          mimeType = ct || guessMimeType(filename)
           buf = Buffer.from(await req.arrayBuffer())
         }
 
@@ -579,6 +790,7 @@ export class CrewHub {
           mimeType,
           sizeBytes: buf.byteLength,
           uploadedBy,
+          sessionSlug,
           dataBase64: buf.toString("base64"),
         })
         await this.broadcastFiles()
@@ -594,10 +806,11 @@ export class CrewHub {
         const rec = await this.store.getFile(fileDlMatch[1])
         if (!rec) return Response.json({ error: "File not found" }, { status: 404 })
         const data = Buffer.from(rec.dataBase64, "base64")
+        const inline = url.searchParams.get("inline") === "1"
         return new Response(data, {
           headers: {
             "content-type": rec.mimeType || "application/octet-stream",
-            "content-disposition": `attachment; filename="${rec.filename.replace(/"/g, "")}"`,
+            "content-disposition": `${inline ? "inline" : "attachment"}; filename="${rec.filename.replace(/"/g, "")}"`,
             "content-length": String(data.byteLength),
           },
         })
@@ -649,7 +862,6 @@ export class CrewHub {
       if (this.stopped) return res
 
       if (res.ok) {
-        // Only set waking if agent hasn't already connected during SSH return!
         if (!this.agentSockets.has(name)) {
           await this.store.setAgentStatus(name, "waking", "connecting...", {
             authStatus: res.authStatus,
@@ -660,7 +872,7 @@ export class CrewHub {
         if (announceChannel && announceAlways) {
           await this.postSystemMessage(
             announceChannel,
-            `SSH wake sent to @${name} (${rec.sshHost}). Auth: ${res.authStatus}. Waiting for WebSocket handshake...`,
+            `SSH wake sent to ${name} (${rec.sshHost}). Auth: ${res.authStatus}. Waiting for WebSocket handshake...`,
           )
         }
         return res
@@ -670,7 +882,7 @@ export class CrewHub {
         if (announceChannel) {
           await this.postSystemMessage(
             announceChannel,
-            `SSH wake failed for @${name}: ${res.output || "unknown SSH error"}`,
+            `SSH wake failed for ${name}: ${res.output || "unknown SSH error"}`,
           )
         }
         return { ok: false, error: res.output || "SSH wake failed", output: res.output }
@@ -720,6 +932,10 @@ export class CrewHub {
     }
   }
 
+  private async broadcastSessions(): Promise<void> {
+    this.broadcastUi({ type: "sessions", sessions: await this.store.listSessions() })
+  }
+
   private async broadcastAgents(): Promise<void> {
     this.broadcastUi({ type: "agents", agents: await this.store.listAgents() })
   }
@@ -749,6 +965,7 @@ export class CrewHub {
     return {
       type: "snapshot",
       channels,
+      sessions: await this.store.listSessions(),
       agents: await this.store.listAgents(),
       sandboxes: await this.store.listSandboxes(),
       messagesByChannel,
@@ -851,6 +1068,7 @@ export class CrewHub {
           branch: frame.branch,
           host: frame.host,
           activeTool: null,
+          activeChannels: [],
           pingMs: 0,
           authStatus: frame.authStatus ?? "unknown",
           model: effectiveModel,
@@ -863,7 +1081,6 @@ export class CrewHub {
         await this.store.upsertAgent(info)
         this.sendFrame(ws, { type: "registered", agent: info, maxHops: this.opts.maxHops })
 
-        // Sync persisted model/reasoning config down to the freshly connected agent
         if (effectiveModel || effectiveReasoning !== "default") {
           this.sendFrame(ws, {
             type: "control",
@@ -875,7 +1092,6 @@ export class CrewHub {
 
         await this.broadcastAgents()
 
-        // Drain any pending auto-wake dispatches queued while this agent was asleep!
         const pending = await this.store.drainPending(name)
         const deliveredIds = new Set<number>()
         for (const item of pending) {
@@ -893,13 +1109,11 @@ export class CrewHub {
       return
     }
 
-    // 2. Authenticated Web UI frames
     if (ws.data.kind === "ui") {
       await this.handleUiFrame(frame as UiToHubFrame)
       return
     }
 
-    // 3. Authenticated Agent frames
     if (ws.data.kind === "agent" && ws.data.agentName) {
       await this.handleAgentFrame(ws.data.agentName, frame as AgentToHubFrame)
     }
@@ -952,7 +1166,7 @@ export class CrewHub {
       case "stop_all": {
         for (const [name, ws] of this.agentSockets.entries()) {
           this.sendFrame(ws, { type: "control", action: "cancel" })
-          await this.store.setAgentStatus(name, "idle", null)
+          await this.store.setAgentStatus(name, "idle", null, { activeChannels: [] })
         }
         await this.broadcastAgents()
         await this.postSystemMessage("main-board", "STOP ALL sent to all connected agents.")
@@ -984,6 +1198,7 @@ export class CrewHub {
           model: frame.model,
           reasoningEffort: frame.reasoningEffort,
           availableModels: frame.availableModels,
+          activeChannels: frame.activeChannels,
           rateLimited: frame.rateLimited,
           lastError: frame.lastError,
         })
@@ -1007,7 +1222,6 @@ export class CrewHub {
       }
 
       case "agent_error": {
-        // F3 Fix: deduplicate repeated usage-limit/ACP errors (5-min cooldown) and post as system notice
         const dedupKey = `${agentName}:${frame.code}`
         const now = Date.now()
         const prev = this.lastErrorAnnounced.get(dedupKey) ?? 0
@@ -1015,7 +1229,7 @@ export class CrewHub {
         if (now - prev >= cooldown) {
           this.lastErrorAnnounced.set(dedupKey, now)
           const label = frame.code === "rate_limit" ? "Rate/usage limit hit" : "ACP error"
-          await this.postSystemMessage(frame.channel, `@${agentName} — ${label}: ${frame.message.slice(0, 260)}`)
+          await this.postSystemMessage(frame.channel, `${agentName} — ${label}: ${frame.message.slice(0, 260)}`)
         }
         break
       }
@@ -1033,7 +1247,7 @@ export class CrewHub {
         const info = agents.find((a) => a.name === agentName)
         const senderType = info?.role === "boss" ? "boss" : "worker"
 
-        await this.parseAndApplyTaskMarkers(content)
+        await this.parseAndApplyMarkers(content, frame.channel)
 
         const saved = await this.store.insertMessage({
           channel: frame.channel,
@@ -1049,10 +1263,13 @@ export class CrewHub {
     }
   }
 
-  private async parseAndApplyTaskMarkers(content: string): Promise<void> {
-    const regex = /\[TASK\s+([^\]]+)\]/g
-    let updated = false
-    for (const match of content.matchAll(regex)) {
+  private async parseAndApplyMarkers(content: string, channel: string): Promise<void> {
+    const defaultSession = channel.startsWith("dm:") ? "main-board" : channel
+
+    // 1. [TASK ...] markers
+    const taskRegex = /\[TASK\s+([^\]]+)\]/g
+    let tasksUpdated = false
+    for (const match of content.matchAll(taskRegex)) {
       const attrsRaw = match[1]
       const attrs: Record<string, string> = {}
       for (const kv of attrsRaw.matchAll(/(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)) {
@@ -1071,10 +1288,36 @@ export class CrewHub {
         status,
         prUrl: attrs.pr ?? attrs.prUrl ?? "",
         notes: attrs.notes ?? "",
+        sessionSlug: attrs.session || defaultSession,
       })
-      updated = true
+      tasksUpdated = true
     }
-    if (updated) await this.broadcastTasks()
+    if (tasksUpdated) await this.broadcastTasks()
+
+    // 2. [PREVIEW url="..."] markers
+    const previewRegex = /\[PREVIEW\s+([^\]]+)\]/g
+    let sessionUpdated = false
+    for (const match of content.matchAll(previewRegex)) {
+      const attrsRaw = match[1]
+      const attrs: Record<string, string> = {}
+      for (const kv of attrsRaw.matchAll(/(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)) {
+        attrs[kv[1]] = kv[2] ?? kv[3] ?? kv[4] ?? ""
+      }
+      const rawUrl = (attrs.url || "").trim()
+      if (!rawUrl || !/^(https?:\/\/|\/preview\/)/i.test(rawUrl)) continue
+      const targetSlug = (attrs.session || defaultSession).toLowerCase()
+      const existing = await this.store.getSession(targetSlug)
+      await this.store.upsertSession({
+        slug: targetSlug,
+        title: existing?.title || targetSlug,
+        brief: existing?.brief || "",
+        repoUrl: existing?.repoUrl || "",
+        previewUrl: rawUrl,
+        archived: existing?.archived ?? false,
+      })
+      sessionUpdated = true
+    }
+    if (sessionUpdated) await this.broadcastSessions()
   }
 
   private async dispatchToConnectedAgent(targetName: string, channel: string, msg: ChatMessage): Promise<boolean> {
@@ -1082,19 +1325,30 @@ export class CrewHub {
     if (!targetWs) return false
     const recentContext = await this.store.getMessages(channel, 20)
     const agents = await this.store.listAgents()
-    const tasks = await this.store.listTasks()
-    const files = await this.store.listFiles()
+    const allTasks = await this.store.listTasks()
+    const allFiles = await this.store.listFiles()
+    const isDm = channel.startsWith("dm:")
+    const sessionSlug = isDm ? "main-board" : channel
+    const session = (await this.store.getSession(sessionSlug)) ?? undefined
+
+    const scopedTasks = isDm
+      ? allTasks.slice(0, 20)
+      : allTasks.filter((t) => (t.sessionSlug || "main-board") === sessionSlug)
+    const scopedFiles = isDm
+      ? allFiles.slice(0, 15)
+      : allFiles.filter((f) => !f.sessionSlug || f.sessionSlug === sessionSlug).slice(0, 15)
+
     const sent = this.sendFrame(targetWs, {
       type: "dispatch_prompt",
       channel,
+      session,
       message: msg,
       recentContext,
       agents,
-      tasks,
-      files,
+      tasks: scopedTasks,
+      files: scopedFiles,
     })
     if (!sent) {
-      // F1 Fix: dead/half-open socket — purge immediately so caller falls through to Auto-Wake!
       await this.purgeAgentSocket(targetName, targetWs)
       return false
     }
