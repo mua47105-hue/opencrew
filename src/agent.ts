@@ -299,11 +299,7 @@ export class CrewAgentDaemon {
     let client = this.clientsByChannel.get(channel)
     if (!client) {
       const httpHub = this.normalizeHttpUrl(this.opts.hubUrl)
-      const acpArgs = this.opts.acpArgs
-        ? [...this.opts.acpArgs]
-        : this.currentModel
-          ? ["acp", "--model", this.currentModel]
-          : ["acp"]
+      const acpArgs = this.opts.acpArgs ? [...this.opts.acpArgs] : ["acp"]
       client = new ACPClient({
         cwd: this.opts.cwd,
         command: this.opts.acpCommand,

@@ -1011,7 +1011,8 @@ export class CrewHub {
         const dedupKey = `${agentName}:${frame.code}`
         const now = Date.now()
         const prev = this.lastErrorAnnounced.get(dedupKey) ?? 0
-        if (now - prev >= ERROR_DEDUP_MS) {
+        const cooldown = frame.code === "rate_limit" ? ERROR_DEDUP_MS : 10_000
+        if (now - prev >= cooldown) {
           this.lastErrorAnnounced.set(dedupKey, now)
           const label = frame.code === "rate_limit" ? "Rate/usage limit hit" : "ACP error"
           await this.postSystemMessage(frame.channel, `@${agentName} — ${label}: ${frame.message.slice(0, 260)}`)

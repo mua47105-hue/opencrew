@@ -40,6 +40,7 @@ export class ACPClient extends EventEmitter {
   private reqId = 0
   private pending = new Map<number, { resolve: (msg: any) => void; reject: (err: Error) => void }>()
   private buffer = ""
+  private lastStderr = ""
   private sessionId: string | null = null
   private discoveredModels: string[] = []
   private currentModel: string = ""
@@ -116,14 +117,15 @@ export class ACPClient extends EventEmitter {
     this.proc.stdout?.on("data", (chunk: Buffer) => this.handleStdout(chunk.toString("utf8")))
     this.proc.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim()
-      if (text) this.emit("stderr", text)
+      if (text) { this.lastStderr = text.slice(-240); this.emit("stderr", text) }
     })
     this.proc.on("error", (err) => {
       this.rejectAll(err instanceof Error ? err : new Error(String(err)))
       this.emit("error", err)
     })
     this.proc.on("close", (code) => {
-      this.rejectAll(new Error(`ACP process exited with code ${code ?? "null"}`))
+      const detail = this.lastStderr ? `: ${this.lastStderr}` : ""
+      this.rejectAll(new Error(`ACP process exited with code ${code ?? "null"}${detail}`))
       this.proc = null
       this.sessionId = null
       this.emit("close", code)
