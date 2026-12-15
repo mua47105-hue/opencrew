@@ -549,6 +549,13 @@ export class CrewAgentDaemon {
       })
     }
 
+    const onThought = (text: string) => {
+      this.send({
+        type: "agent_stream",
+        event: { channel, agent: this.opts.name, streamId, kind: "thought", text },
+      })
+    }
+
     const onTool = (tool: ACPToolEvent) => {
       const badge = tool.detail ? `${tool.toolName}: ${tool.detail}` : tool.toolName
       this.activeToolsByChannel.set(channel, tool.status === "completed" ? "thinking" : badge)
@@ -560,6 +567,7 @@ export class CrewAgentDaemon {
           agent: this.opts.name,
           streamId,
           kind: "tool",
+          toolCallId: tool.toolCallId,
           toolName: tool.toolName,
           toolStatus: tool.status,
           toolDetail: tool.detail,
@@ -568,6 +576,7 @@ export class CrewAgentDaemon {
     }
 
     client.on("chunk", onChunk)
+    client.on("thought", onThought)
     client.on("tool", onTool)
 
     try {
@@ -628,6 +637,7 @@ export class CrewAgentDaemon {
       })
     } finally {
       client.off("chunk", onChunk)
+      client.off("thought", onThought)
       client.off("tool", onTool)
       this.activeChannels.delete(channel)
       this.activeToolsByChannel.delete(channel)

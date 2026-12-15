@@ -331,6 +331,12 @@ export class ACPClient extends EventEmitter {
         }
         break
       }
+      case "agent_thought_chunk": {
+        if (update.content?.type === "text" && typeof update.content.text === "string") {
+          this.emit("thought", update.content.text)
+        }
+        break
+      }
       case "tool_call":
       case "tool_call_update": {
         const toolName = String(update.title ?? update.toolName ?? update.kind ?? "tool")
@@ -339,12 +345,20 @@ export class ACPClient extends EventEmitter {
         const rawInput = update.rawInput ?? update.input ?? {}
         const detail =
           typeof rawInput?.command === "string"
-            ? rawInput.command.slice(0, 80)
-            : typeof rawInput?.filePath === "string"
-              ? rawInput.filePath
-              : typeof rawInput?.path === "string"
-                ? rawInput.path
-                : undefined
+            ? rawInput.command.slice(0, 120)
+            : typeof rawInput?.description === "string"
+              ? rawInput.description.slice(0, 120)
+              : typeof rawInput?.filePath === "string"
+                ? rawInput.filePath
+                : typeof rawInput?.path === "string"
+                  ? rawInput.path
+                  : typeof rawInput?.pattern === "string"
+                    ? rawInput.pattern.slice(0, 100)
+                    : typeof rawInput?.url === "string"
+                      ? rawInput.url.slice(0, 100)
+                      : typeof rawInput?.prompt === "string"
+                        ? rawInput.prompt.slice(0, 100)
+                        : undefined
         const event: ACPToolEvent = { toolCallId, toolName, status, detail }
         this.emit("tool", event)
         break

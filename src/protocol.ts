@@ -103,8 +103,9 @@ export interface StreamEvent {
   channel: string
   agent: string
   streamId: string
-  kind: "start" | "chunk" | "tool" | "end" | "error"
+  kind: "start" | "chunk" | "thought" | "tool" | "end" | "error"
   text?: string
+  toolCallId?: string
   toolName?: string
   toolStatus?: string
   toolDetail?: string

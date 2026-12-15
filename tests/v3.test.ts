@@ -226,6 +226,17 @@ describe("OpenCrew v3 E2E", () => {
 
       expect(messages.some((m) => m.channel === "alpha-app" && m.sender === "boss")).toBe(true)
       expect(messages.some((m) => m.channel === "beta-app" && m.sender === "boss")).toBe(true)
+
+      // v4: Verify POST /api/sessions/:slug/reset triggers fresh session/new across connected agents
+      const resetRes = await fetch(`${base}/api/sessions/alpha-app/reset`, {
+        method: "POST",
+        headers: authHdr,
+      })
+      expect(resetRes.status).toBe(200)
+      const resetJson = (await resetRes.json()) as { ok: boolean; slug: string; resetCount: number }
+      expect(resetJson.ok).toBe(true)
+      expect(resetJson.slug).toBe("alpha-app")
+      expect(resetJson.resetCount).toBe(1)
     } finally {
       uiWs.close()
       boss.stop()

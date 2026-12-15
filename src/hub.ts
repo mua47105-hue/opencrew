@@ -513,6 +513,22 @@ export class CrewHub {
         return Response.json({ ok: true, session: saved, fileCount, previewUrl: fullUrl })
       }
 
+      const sessResetMatch = path.match(/^\/api\/sessions\/([a-zA-Z0-9_-]+)\/reset$/)
+      if (sessResetMatch && method === "POST") {
+        const slug = sessResetMatch[1].toLowerCase()
+        let resetCount = 0
+        for (const ws of this.agentSockets.values()) {
+          if (this.sendFrame(ws, { type: "control", action: "reset", channel: slug })) {
+            resetCount++
+          }
+        }
+        await this.postSystemMessage(
+          slug,
+          `OpenCode session context reset for #${slug} across ${resetCount} connected agent${resetCount === 1 ? "" : "s"}. Next turn starts a fresh session/new.`,
+        )
+        return Response.json({ ok: true, slug, resetCount })
+      }
+
       const sessMatch = path.match(/^\/api\/sessions\/([a-zA-Z0-9_-]+)$/)
       if (sessMatch) {
         const slug = sessMatch[1].toLowerCase()
